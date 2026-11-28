@@ -1103,10 +1103,10 @@ export const UploadModal: React.FC<UploadModalProps> = ({
               </div>
               <div>
                 <p className="text-xs font-black text-white leading-snug">
-                  Allow others to download your video?
+                  Allow Video Download &amp; Sharing
                 </p>
                 <p className="text-[11px] text-neutral-400">
-                  (Kya koi aap ki video download kar sakta hai?)
+                  Turn OFF to block downloads, screenshots &amp; screen recording
                 </p>
               </div>
             </div>
@@ -1123,8 +1123,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
               >
                 <Download className={`w-4 h-4 shrink-0 ${allowDownload ? 'text-emerald-400' : 'text-neutral-500'}`} />
                 <div className="min-w-0">
-                  <p className="text-xs font-bold leading-tight">Yes, Allow Download</p>
-                  <p className="text-[10px] opacity-80 truncate">Viewers can save this video</p>
+                  <p className="text-xs font-bold leading-tight">ON — Allow Download &amp; Share</p>
+                  <p className="text-[10px] opacity-80 truncate">Viewers can save &amp; share freely</p>
                 </div>
               </button>
 
@@ -1139,8 +1139,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
               >
                 <Lock className={`w-4 h-4 shrink-0 ${!allowDownload ? 'text-rose-400' : 'text-neutral-500'}`} />
                 <div className="min-w-0">
-                  <p className="text-xs font-bold leading-tight">No, Keep Private (Disable Download)</p>
-                  <p className="text-[10px] opacity-80 truncate">Blocks downloads with alert</p>
+                  <p className="text-xs font-bold leading-tight">OFF — Lock &amp; Protect Media</p>
+                  <p className="text-[10px] opacity-80 truncate">Blocks download, screenshot &amp; capture</p>
                 </div>
               </button>
             </div>

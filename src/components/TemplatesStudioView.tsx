@@ -2667,7 +2667,7 @@ const TemplatesStudioViewComponent: React.FC<TemplatesStudioViewProps> = ({
             {/* Download Privacy Option */}
             <div className="space-y-1.5">
               <p className="text-[11px] font-bold text-neutral-400">
-                Allow viewers to download your reel?
+                Allow Video Download &amp; Sharing
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -2681,7 +2681,7 @@ const TemplatesStudioViewComponent: React.FC<TemplatesStudioViewProps> = ({
                   }`}
                 >
                   <Globe className="w-3.5 h-3.5" />
-                  <span>Allow Download</span>
+                  <span>ON — Allow</span>
                 </button>
                 <button
                   type="button"
@@ -2694,7 +2694,7 @@ const TemplatesStudioViewComponent: React.FC<TemplatesStudioViewProps> = ({
                   }`}
                 >
                   <Lock className="w-3.5 h-3.5" />
-                  <span>Keep Private</span>
+                  <span>OFF — Lock</span>
                 </button>
               </div>
             </div>

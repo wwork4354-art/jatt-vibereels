@@ -17,8 +17,11 @@ import {
   EyeOff,
   Trash2,
   Lock,
+  Unlock,
   Users,
   ArrowLeftRight,
+  MoreVertical,
+  ShieldAlert,
 } from 'lucide-react';
 import { DirectSnapRecipient, VideoPost } from '../types';
 import { soundEngine } from '../utils/soundEngine';
@@ -62,6 +65,7 @@ interface VideoCardProps {
   onOpenComments: (video: VideoPost) => void;
   onOpenShare: (video: VideoPost) => void;
   onDeletePost?: (id: string) => void;
+  onToggleAllowDownload?: (id: string, allowDownload: boolean) => void;
   onViewTracked?: (id: string) => void;
   onDownloadTracked?: (id: string) => void;
   onHashtagClick?: (tag: string) => void;
@@ -100,6 +104,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
   onOpenComments,
   onOpenShare,
   onDeletePost,
+  onToggleAllowDownload,
   onViewTracked,
   onDownloadTracked,
   onHashtagClick,
@@ -129,12 +134,14 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
   const [videoError, setVideoError] = useState(false);
   const [isLandscape, setIsLandscape] = useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const [isOptionsMenuOpen, setIsOptionsMenuOpen] = useState(false);
   const [isDownloadBlockedOpen, setIsDownloadBlockedOpen] = useState(false);
+  const [isCaptureShieldActive, setIsCaptureShieldActive] = useState(false);
 
   const effectiveIsFollowing = isFollowingCreator ?? video.creator.isFollowing;
   const effectiveIsMutual = Boolean(isMutualFriend && effectiveIsFollowing);
 
-  const [currentTime, setCurrentTime] = useState(() => getSavedVideoTimestamp(video.id));
+  const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [scrubHoverPercent, setScrubHoverPercent] = useState<number | null>(null);
@@ -148,7 +155,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
   const isDownloadAllowed = video.allowDownload !== false;
 
   const isOwnPost = Boolean(
-    onDeletePost &&
+    (onDeletePost || onToggleAllowDownload) &&
       (video.isUserUploaded ||
         (currentUserId && video.userId === currentUserId) ||
         (currentUsername &&
@@ -158,17 +165,18 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
   const lastTapRef = useRef<number>(0);
   const viewRecordedForActiveRef = useRef<boolean>(false);
   const lastSavedStampRef = useRef<number>(0);
-  const pendingResumeTimeRef = useRef<number>(getSavedVideoTimestamp(video.id));
+  const visibilityResumeTimeRef = useRef<number>(0);
   const wasPlayingBeforeHideRef = useRef<boolean>(true);
 
   useEffect(() => {
     setIsLandscape(false);
     setCaptionExpanded(false);
     setVideoError(false);
+    setIsOptionsMenuOpen(false);
+    setIsCaptureShieldActive(false);
     setCachedThumb(getCachedVideoThumbnail(video.videoUrl));
-    const savedTime = getSavedVideoTimestamp(video.id);
-    pendingResumeTimeRef.current = savedTime;
-    setCurrentTime(savedTime);
+    visibilityResumeTimeRef.current = 0;
+    setCurrentTime(0);
   }, [video.id, video.videoUrl]);
 
   // IntersectionObserver: strictly play only when card is >=55% visible inside viewport
@@ -265,39 +273,23 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
     }
   };
 
-  // Apply saved playback timestamp cleanly without resetting video to 0:00
-  const applySavedTimestampIfNeeded = (el: HTMLVideoElement) => {
-    const targetSec =
-      pendingResumeTimeRef.current > 0.25
-        ? pendingResumeTimeRef.current
-        : getSavedVideoTimestamp(video.id);
-    if (
-      targetSec > 0.25 &&
-      Number.isFinite(el.duration) &&
-      el.duration > 0.5 &&
-      targetSec < el.duration - 0.3 &&
-      Math.abs(el.currentTime - targetSec) > 0.8
-    ) {
-      try {
-        el.currentTime = targetSec;
-        setCurrentTime(targetSec);
-      } catch {
-        // ignore seek errors before buffered
+  // Reset video cleanly to 0:00 whenever user scrolls back into this reel
+  const resetPlaybackToStart = (el: HTMLVideoElement) => {
+    try {
+      if (el.currentTime > 0.05) {
+        el.currentTime = 0;
       }
-      pendingResumeTimeRef.current = 0;
-    } else if (targetSec > 0.25 && (!Number.isFinite(el.duration) || el.duration === 0) && el.currentTime < 0.25) {
-      try {
-        el.currentTime = targetSec;
-        setCurrentTime(targetSec);
-      } catch {
-        // will retry in onLoadedMetadata / onCanPlay
-      }
+    } catch {
+      // ignore seek errors before metadata loads
     }
+    visibilityResumeTimeRef.current = 0;
+    setCurrentTime(0);
+    saveVideoTimestamp(video.id, 0, true);
   };
 
   // Strict IntersectionObserver + Virtualization Playback Control:
-  // 1) Active AND visible in viewport: plays smoothly with preload="auto"
-  // 2) Any off-screen video: paused and unloaded immediately (preload="none") to save RAM & bandwidth
+  // 1) Active AND visible in viewport: ALWAYS restarts at 0:00 and plays smoothly
+  // 2) Any off-screen video: paused and reset immediately (preload="none") to save RAM & bandwidth
   useEffect(() => {
     const shouldBePlaying = isActive && isInViewport;
 
@@ -307,7 +299,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
         prefetch.decoding = 'async';
         prefetch.src = video.videoUrl;
       }
-      if (shouldBePlaying) {
+      if (shouldBePlaying && !isCaptureShieldActive) {
         savePlaybackState({ videoId: video.id, isPlaying: true });
         setIsPlaying(true);
         syncBackgroundAudio(true);
@@ -334,19 +326,24 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
 
     if (el.getAttribute('src') !== video.videoUrl) {
       el.setAttribute('src', video.videoUrl);
-      pendingResumeTimeRef.current = getSavedVideoTimestamp(video.id);
     }
     el.preload = 'auto';
     el.volume = Math.max(0, Math.min(1, originalVol));
     el.muted = isMuted || originalVol <= 0.01;
-    applySavedTimestampIfNeeded(el);
+    resetPlaybackToStart(el);
     savePlaybackState({ videoId: video.id });
+
+    if (isCaptureShieldActive) {
+      el.pause();
+      setIsPlaying(false);
+      syncBackgroundAudio(false);
+      return;
+    }
 
     const playPromise = el.play();
     if (playPromise !== undefined) {
       playPromise
         .then(() => {
-          applySavedTimestampIfNeeded(el);
           setIsPlaying(true);
           setVideoError(false);
           syncBackgroundAudio(true);
@@ -358,11 +355,16 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
     }
 
     return () => {
-      if (el.currentTime > 0.2) {
-        saveVideoTimestamp(video.id, el.currentTime, !el.paused);
-      }
       el.pause();
       el.muted = true;
+      try {
+        el.currentTime = 0;
+      } catch {
+        // ignore
+      }
+      setCurrentTime(0);
+      visibilityResumeTimeRef.current = 0;
+      saveVideoTimestamp(video.id, 0, false);
       el.preload = 'none';
       if (el.hasAttribute('src')) {
         el.removeAttribute('src');
@@ -380,6 +382,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
     isNext,
     isMuted,
     isRamSaverMode,
+    isCaptureShieldActive,
     video.id,
     video.videoUrl,
     video.mediaType,
@@ -403,7 +406,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
         const nowSec = el.currentTime || 0;
         wasPlayingBeforeHideRef.current = !el.paused || isPlaying;
         if (nowSec > 0) {
-          pendingResumeTimeRef.current = nowSec;
+          visibilityResumeTimeRef.current = nowSec;
           saveVideoTimestamp(video.id, nowSec, !el.paused);
         }
         el.muted = true;
@@ -423,13 +426,25 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
       setIsPlaying(false);
     };
 
+    const triggerCaptureShield = (reasonToast?: string) => {
+      pauseAndPersistNow();
+      setIsCaptureShieldActive(true);
+      if (reasonToast) {
+        onShowToast(reasonToast);
+      }
+    };
+
     const handleVisibilityChange = () => {
       if (document.hidden || document.visibilityState === 'hidden') {
-        pauseAndPersistNow();
+        if (!isDownloadAllowed && !isOwnPost) {
+          triggerCaptureShield('Protected media paused: screen capture & backgrounding blocked');
+        } else {
+          pauseAndPersistNow();
+        }
         return;
       }
 
-      if (document.visibilityState === 'visible' && isInViewport) {
+      if (document.visibilityState === 'visible' && isInViewport && !isCaptureShieldActive) {
         if (video.mediaType === 'image') {
           if (wasPlayingBeforeHideRef.current) {
             setIsPlaying(true);
@@ -440,10 +455,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
 
         const el = videoRef.current;
         if (!el) return;
-        const savedSec =
-          pendingResumeTimeRef.current > 0.2
-            ? pendingResumeTimeRef.current
-            : getSavedVideoTimestamp(video.id);
+        const savedSec = visibilityResumeTimeRef.current;
 
         if (el.getAttribute('src') !== video.videoUrl) {
           el.setAttribute('src', video.videoUrl);
@@ -453,7 +465,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
             el.currentTime = savedSec;
             setCurrentTime(savedSec);
           } catch {
-            pendingResumeTimeRef.current = savedSec;
+            // ignore
           }
         }
         if (wasPlayingBeforeHideRef.current) {
@@ -472,10 +484,40 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
       }
     };
 
+    const handleWindowBlur = () => {
+      if (!isDownloadAllowed && !isOwnPost) {
+        triggerCaptureShield('Screen Recording & Screenshots Disabled by Creator');
+      } else {
+        pauseAndPersistNow();
+      }
+    };
+
+    const handleProtectedKeyDown = (e: KeyboardEvent) => {
+      if (isDownloadAllowed || isOwnPost) return;
+      const key = (e.key || '').toLowerCase();
+      const isPrintScreen = key === 'printscreen' || e.code === 'PrintScreen';
+      const isMacShot = e.metaKey && e.shiftKey && ['3', '4', '5', '6', 's'].includes(key);
+      const isWinSnip = (e.metaKey || e.ctrlKey) && e.shiftKey && key === 's';
+      const isSaveOrPrint = (e.metaKey || e.ctrlKey) && ['s', 'p', 'u'].includes(key);
+      if (isPrintScreen || isMacShot || isWinSnip || isSaveOrPrint) {
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          if (navigator.clipboard?.writeText) {
+            void navigator.clipboard.writeText('');
+          }
+        } catch {
+          // ignore
+        }
+        triggerCaptureShield('Screen Recording & Screenshots Disabled by Creator');
+      }
+    };
+
     document.addEventListener('visibilitychange', handleVisibilityChange);
     document.addEventListener('freeze', pauseAndPersistNow as EventListener);
     window.addEventListener('pagehide', pauseAndPersistNow);
-    window.addEventListener('blur', pauseAndPersistNow);
+    window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('keydown', handleProtectedKeyDown, true);
     window.addEventListener('beforeunload', pauseAndPersistNow);
     window.addEventListener('jatt-app-backgrounded', pauseAndPersistNow as EventListener);
 
@@ -484,12 +526,24 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       document.removeEventListener('freeze', pauseAndPersistNow as EventListener);
       window.removeEventListener('pagehide', pauseAndPersistNow);
-      window.removeEventListener('blur', pauseAndPersistNow);
+      window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('keydown', handleProtectedKeyDown, true);
       window.removeEventListener('beforeunload', pauseAndPersistNow);
       window.removeEventListener('jatt-app-backgrounded', pauseAndPersistNow as EventListener);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isActive, isInViewport, video.id, video.videoUrl, video.mediaType, isMuted, originalVol]);
+  }, [
+    isActive,
+    isInViewport,
+    isDownloadAllowed,
+    isOwnPost,
+    isCaptureShieldActive,
+    video.id,
+    video.videoUrl,
+    video.mediaType,
+    isMuted,
+    originalVol,
+  ]);
 
   // Clean up decoder & audio on unmount
   useEffect(() => {
@@ -804,12 +858,23 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
 
   // Strictly ONLY 1 active <video> and <audio> element mounted in the entire DOM at any time
   const canPlayMediaNow = isActive && isInViewport;
+  const shouldShieldMedia = !isDownloadAllowed && isCaptureShieldActive;
 
   return (
     <div
       ref={cardRootRef}
       data-reel-index={cardIndex}
-      className="relative w-full h-full snap-item turbo-card gpu-accelerated flex items-center justify-center bg-black select-none overflow-hidden"
+      data-reel-card="true"
+      onContextMenu={(e) => {
+        if (!isDownloadAllowed) {
+          e.preventDefault();
+          onShowToast('Creator disabled downloads & saving for this post.');
+        }
+      }}
+      onDragStart={(e) => {
+        if (!isDownloadAllowed) e.preventDefault();
+      }}
+      className="relative w-full h-full snap-item turbo-card gpu-accelerated flex items-center justify-center bg-black select-none [-webkit-touch-callout:none] overflow-hidden"
     >
       <div className="relative w-full h-full gpu-accelerated flex items-center justify-center overflow-hidden">
       {/* Attached Custom Song / Naat Audio Player (strictly mounted ONLY on active visible card) */}
@@ -844,15 +909,29 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
               alt={video.title}
               loading="lazy"
               decoding="async"
+              draggable={isDownloadAllowed}
+              onContextMenu={(e) => {
+                if (!isDownloadAllowed) e.preventDefault();
+              }}
               onLoad={(e) => {
                 const img = e.currentTarget;
                 if (img.naturalWidth > img.naturalHeight * 1.12) {
                   setIsLandscape(true);
                 }
               }}
-              className="w-full h-full object-contain gpu-accelerated"
+              className={`w-full h-full object-contain gpu-accelerated select-none [-webkit-touch-callout:none] transition-all duration-200 ${
+                shouldShieldMedia ? 'blur-2xl brightness-0' : ''
+              }`}
             />
-            {isPlaying && !cleanMode && (
+            {!isDownloadAllowed && (
+              <div
+                onContextMenu={(e) => e.preventDefault()}
+                onDragStart={(e) => e.preventDefault()}
+                className="absolute inset-0 z-10 select-none [-webkit-touch-callout:none]"
+                aria-hidden="true"
+              />
+            )}
+            {isPlaying && !cleanMode && !shouldShieldMedia && (
               <div
                 className={`absolute top-20 z-20 px-2.5 py-1 rounded-full bg-neutral-950/90 backdrop-blur-md border border-pink-500/40 flex items-center gap-1.5 pointer-events-none shadow-md ${
                   isLeftControls ? 'right-4' : 'left-4'
@@ -871,8 +950,8 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
               <div
                 className={
                   isLandscape
-                    ? 'w-full max-w-4xl aspect-video mx-auto rounded-none sm:rounded-2xl overflow-hidden bg-black shadow-2xl border border-neutral-800/60 flex items-center justify-center gpu-accelerated'
-                    : 'w-full h-full sm:max-w-[440px] mx-auto flex items-center justify-center gpu-accelerated'
+                    ? 'relative w-full max-w-4xl aspect-video mx-auto rounded-none sm:rounded-2xl overflow-hidden bg-black shadow-2xl border border-neutral-800/60 flex items-center justify-center gpu-accelerated'
+                    : 'relative w-full h-full sm:max-w-[440px] mx-auto flex items-center justify-center gpu-accelerated'
                 }
               >
                 <video
@@ -884,12 +963,14 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                   muted={isMuted}
                   preload="auto"
                   crossOrigin="anonymous"
-                  onTimeUpdate={handleTimeUpdate}
-                  onCanPlay={() => {
-                    if (isActive && videoRef.current) {
-                      applySavedTimestampIfNeeded(videoRef.current);
-                    }
+                  controlsList={!isDownloadAllowed ? 'nodownload noplaybackrate noremoteplayback' : undefined}
+                  disablePictureInPicture={!isDownloadAllowed}
+                  disableRemotePlayback={!isDownloadAllowed}
+                  draggable={isDownloadAllowed}
+                  onContextMenu={(e) => {
+                    if (!isDownloadAllowed) e.preventDefault();
                   }}
+                  onTimeUpdate={handleTimeUpdate}
                   onLoadedData={() => {
                     if (videoRef.current && !effectivePoster && video.videoUrl) {
                       const captured = captureVideoFrameDataUrl(videoRef.current, 360);
@@ -902,9 +983,6 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                   onLoadedMetadata={() => {
                     if (videoRef.current) {
                       setDuration(videoRef.current.duration);
-                      if (isActive) {
-                        applySavedTimestampIfNeeded(videoRef.current);
-                      }
                       const { videoWidth, videoHeight } = videoRef.current;
                       if (videoWidth > 0 && videoHeight > 0) {
                         setIsLandscape(videoWidth > videoHeight * 1.12);
@@ -914,12 +992,22 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                   onError={() => {
                     if (isActive) setVideoError(true);
                   }}
-                  className={
+                  className={`${
                     isLandscape
                       ? 'w-full h-full object-contain [transform:translate3d(0,0,0)] will-change-transform'
                       : 'w-full h-full object-cover sm:object-contain [transform:translate3d(0,0,0)] will-change-transform'
-                  }
+                  } select-none [-webkit-touch-callout:none] transition-all duration-200 ${
+                    shouldShieldMedia ? 'blur-2xl brightness-0' : ''
+                  }`}
                 />
+                {!isDownloadAllowed && (
+                  <div
+                    onContextMenu={(e) => e.preventDefault()}
+                    onDragStart={(e) => e.preventDefault()}
+                    className="absolute inset-0 z-10 select-none [-webkit-touch-callout:none]"
+                    aria-hidden="true"
+                  />
+                )}
               </div>
             ) : !videoError ? (
               /* Off-screen adjacent card: strict preloading for Next +1 video ONLY; zero video DOM for prev cards */
@@ -964,6 +1052,53 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
               </div>
             )}
           </>
+        )}
+
+        {/* Subtle Dynamic Drifting Protection Watermark while Restricted Media Plays */}
+        {!isDownloadAllowed && isActive && !shouldShieldMedia && (
+          <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden flex items-center justify-center opacity-25">
+            <div className="animate-watermark-drift px-4 py-1.5 rounded-full border border-white/15 bg-black/30 text-[10px] font-black tracking-widest uppercase text-white whitespace-nowrap select-none">
+              @{video.creator.username} · PROTECTED · NO DOWNLOAD / RECORD
+            </div>
+          </div>
+        )}
+
+        {/* Strict Anti-Screenshot / Anti-Screen-Recording Blackout Shield */}
+        {shouldShieldMedia && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute inset-0 z-35 bg-black/95 flex flex-col items-center justify-center p-6 text-center select-none"
+          >
+            <div className="pointer-events-none absolute inset-0 overflow-hidden flex flex-col items-center justify-around opacity-20">
+              <span className="animate-watermark-drift text-xs font-black tracking-widest uppercase text-rose-300 whitespace-nowrap">
+                @{video.creator.username} · @{currentUsername || 'viewer'} · PROTECTED
+              </span>
+              <span className="animate-watermark-drift text-xs font-black tracking-widest uppercase text-amber-200 whitespace-nowrap">
+                NO SCREENSHOT · NO SCREEN RECORDING · JATT VIBEREELS
+              </span>
+            </div>
+            <div className="relative z-10 max-w-xs w-full rounded-2xl bg-neutral-950/95 border border-rose-500/50 p-5 shadow-2xl space-y-3">
+              <div className="w-12 h-12 rounded-full bg-rose-500/20 border border-rose-400/50 text-rose-400 flex items-center justify-center mx-auto">
+                <ShieldAlert className="w-6 h-6" />
+              </div>
+              <h3 className="text-sm font-black text-white">
+                Screen Recording &amp; Screenshots Disabled by Creator
+              </h3>
+              <p className="text-[11px] text-neutral-300 leading-relaxed">
+                This creator turned off downloads and sharing. Video &amp; audio are paused to protect this media.
+              </p>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsCaptureShieldActive(false);
+                }}
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-pink-600 to-rose-600 hover:brightness-110 text-white text-xs font-black shadow-lg cursor-pointer"
+              >
+                Resume Watching
+              </button>
+            </div>
+          </div>
         )}
 
         {/* Play/Pause Animated Center Icon */}
@@ -1122,18 +1257,103 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
               </div>
 
               {isOwnPost && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsConfirmingDelete(true);
-                  }}
-                  className="p-1.5 rounded-full bg-rose-600/90 hover:bg-rose-500 backdrop-blur-md text-white border border-rose-300/45 shadow-lg shadow-black/50 active:scale-95 transition-all cursor-pointer [transform:translateZ(0)]"
-                  title="Delete this uploaded post"
-                  aria-label="Delete post"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                <div className="relative flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsOptionsMenuOpen((prev) => !prev);
+                    }}
+                    className={`p-1.5 rounded-full backdrop-blur-md border shadow-lg shadow-black/50 active:scale-95 transition-all cursor-pointer [transform:translateZ(0)] ${
+                      isOptionsMenuOpen
+                        ? 'bg-pink-600 text-white border-pink-400'
+                        : 'bg-neutral-950/90 hover:bg-neutral-900 text-white border-white/20'
+                    }`}
+                    title="Creator Video Options (Download Privacy & Delete)"
+                    aria-label="Creator Video Options"
+                    aria-expanded={isOptionsMenuOpen}
+                  >
+                    <MoreVertical className="w-3.5 h-3.5" />
+                  </button>
+
+                  {onDeletePost && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsOptionsMenuOpen(false);
+                        setIsConfirmingDelete(true);
+                      }}
+                      className="p-1.5 rounded-full bg-rose-600/90 hover:bg-rose-500 backdrop-blur-md text-white border border-rose-300/45 shadow-lg shadow-black/50 active:scale-95 transition-all cursor-pointer [transform:translateZ(0)]"
+                      title="Delete this uploaded post"
+                      aria-label="Delete post"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+
+                  {isOptionsMenuOpen && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute right-0 top-full mt-2 w-64 rounded-2xl bg-neutral-950/98 border border-neutral-800 p-3 shadow-2xl z-50 space-y-2.5 animate-in fade-in slide-in-from-top-2 duration-150"
+                    >
+                      <p className="text-[10px] font-black uppercase tracking-wider text-neutral-400 px-1">
+                        Creator Video Options
+                      </p>
+
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={isDownloadAllowed}
+                        onClick={() => {
+                          onToggleAllowDownload?.(video.id, !isDownloadAllowed);
+                        }}
+                        className="w-full p-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          {isDownloadAllowed ? (
+                            <Unlock className="w-4 h-4 text-emerald-400 shrink-0" />
+                          ) : (
+                            <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-white leading-tight">
+                              Allow Video Download &amp; Sharing
+                            </p>
+                            <p className="text-[10px] text-neutral-400 truncate">
+                              {isDownloadAllowed
+                                ? 'Viewers can download & share'
+                                : 'Downloads & screen capture locked'}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                            isDownloadAllowed
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/50'
+                              : 'bg-rose-500/20 text-rose-300 border border-rose-400/50'
+                          }`}
+                        >
+                          {isDownloadAllowed ? 'ON' : 'OFF'}
+                        </span>
+                      </button>
+
+                      {onDeletePost && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsOptionsMenuOpen(false);
+                            setIsConfirmingDelete(true);
+                          }}
+                          className="w-full py-2 px-3 rounded-xl bg-rose-600/15 hover:bg-rose-600/25 border border-rose-500/35 text-rose-300 text-xs font-bold flex items-center gap-2 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete Post</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
             </>
           )}
@@ -1387,44 +1607,44 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
           </span>
         </button>
 
-        {/* Direct Download / Save to Gallery Button */}
-        <button
-          type="button"
-          disabled={isDownloadingReel}
-          onClick={handleDownloadMedia}
-          className="flex flex-col items-center gap-1 group active:scale-90 transition-transform disabled:opacity-60"
-          aria-label={isDownloadAllowed ? 'Download or save to gallery' : 'Download disabled by creator'}
-          title={
-            isDownloadAllowed
-              ? 'Download / Save to Device Gallery'
-              : 'Private Video: Download Disabled by Creator'
-          }
-        >
-          <div
-            className={`relative w-11 h-11 rounded-full flex items-center justify-center transition-all group-hover:scale-105 [transform:translateZ(0)] ${
-              isDownloadAllowed
-                ? 'bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-300 border border-cyan-400/40'
-                : 'bg-neutral-900/90 hover:bg-neutral-800 text-amber-400 border border-amber-500/45'
-            }`}
+        {/* Direct Download / Save to Gallery Button (Hidden & disabled for viewers when Creator restricts downloads) */}
+        {isDownloadAllowed ? (
+          <button
+            type="button"
+            disabled={isDownloadingReel}
+            onClick={handleDownloadMedia}
+            className="flex flex-col items-center gap-1 group active:scale-90 transition-transform disabled:opacity-60"
+            aria-label="Download or save to gallery"
+            title="Download / Save to Device Gallery"
           >
-            {isDownloadAllowed ? (
+            <div className="relative w-11 h-11 rounded-full flex items-center justify-center transition-all group-hover:scale-105 [transform:translateZ(0)] bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-300 border border-cyan-400/40">
               <Download className={`w-5 h-5 text-cyan-300 ${isDownloadingReel ? 'animate-bounce' : ''}`} />
-            ) : (
-              <Lock className="w-4 h-4 text-amber-400" />
-            )}
-          </div>
-          <span
-            className={`text-[11px] font-bold drop-shadow-md tabular-nums ${
-              isDownloadAllowed ? 'text-cyan-300' : 'text-amber-300'
-            }`}
+            </div>
+            <span className="text-[11px] font-bold drop-shadow-md tabular-nums text-cyan-300">
+              {isDownloadingReel ? 'Saving' : formatCount(video.stats.downloads)}
+            </span>
+          </button>
+        ) : (
+          <div
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsDownloadBlockedOpen(true);
+              onShowToast('Creator disabled downloads');
+            }}
+            role="status"
+            aria-disabled="true"
+            aria-label="Creator disabled downloads"
+            title="Creator disabled downloads"
+            className="flex flex-col items-center gap-1 opacity-90 cursor-not-allowed max-w-[66px]"
           >
-            {isDownloadAllowed
-              ? isDownloadingReel
-                ? 'Saving'
-                : formatCount(video.stats.downloads)
-              : 'Private'}
-          </span>
-        </button>
+            <div className="relative w-11 h-11 rounded-full flex items-center justify-center bg-neutral-950/90 text-amber-400 border border-amber-500/45 shadow-md">
+              <Lock className="w-4 h-4 text-amber-400" />
+            </div>
+            <span className="text-[9px] leading-tight text-center font-bold text-amber-300 drop-shadow-md">
+              Creator disabled downloads
+            </span>
+          </div>
+        )}
 
         {/* Spinning Vinyl Record with Floating Musical Notes */}
         <div

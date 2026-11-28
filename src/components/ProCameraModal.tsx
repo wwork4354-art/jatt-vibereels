@@ -83,6 +83,21 @@ import { getIsRamSaverMode } from '../lib/ramSaverMode';
 type ResolutionFpsMode = '8K/60FPS' | '4K UHD/60FPS' | '1080p/120FPS' | '720p/60FPS';
 type SonyProPresetId = 'sony_a1_8k' | 'sony_a9_120';
 
+interface ExtendedVideoCapabilities extends MediaTrackCapabilities {
+  focusMode?: string[];
+  exposureMode?: string[];
+  whiteBalanceMode?: string[];
+  zoom?: { min?: number; max?: number; step?: number };
+}
+
+interface ExtendedVideoConstraintSet extends MediaTrackConstraintSet {
+  focusMode?: string;
+  exposureMode?: string;
+  whiteBalanceMode?: string;
+  pointsOfInterest?: Array<{ x: number; y: number }>;
+  zoom?: number;
+}
+
 interface SonyProPresetConfig {
   id: SonyProPresetId;
   name: string;
@@ -385,6 +400,21 @@ export const ProCameraModal: React.FC<ProCameraModalProps> = ({
   const [previewMusicId, setPreviewMusicId] = useState<string | null>(null);
   const [showMusicPicker, setShowMusicPicker] = useState<boolean>(false);
   const viewfinderTapRef = useRef<number>(0);
+  const tapDelayTimerRef = useRef<number | null>(null);
+  const focusResetTimerRef = useRef<number | null>(null);
+  const pinchStateRef = useRef<{ initialDistance: number; startZoom: number } | null>(null);
+  const wasMultiTouchPinchRef = useRef<boolean>(false);
+  const lastPinchEndMsRef = useRef<number>(0);
+  const hardwareZoomRangeRef = useRef<{ min: number; max: number } | null>(null);
+  const hardwareZoomAppliedRef = useRef<number>(1);
+  const [digitalZoomScale, setDigitalZoomScale] = useState<number>(1);
+  const digitalZoomRef = useRef<number>(1);
+  const [focusReticle, setFocusReticle] = useState<{
+    xPct: number;
+    yPct: number;
+    status: 'focusing' | 'locked';
+  } | null>(null);
+  const [continuousAfActive, setContinuousAfActive] = useState<boolean>(true);
 
   // Refs for camera stream, canvas rendering, and MediaRecorder
   const videoPreviewRef = useRef<HTMLVideoElement | null>(null);
@@ -432,6 +462,92 @@ export const ProCameraModal: React.FC<ProCameraModalProps> = ({
   useEffect(() => {
     facingRef.current = facingMode;
   }, [facingMode]);
+
+  const applyCameraZoom = useCallback((rawTargetZoom: number) => {
+    const clampedZoom = Math.min(5.0, Math.max(1.0, Math.round(rawTargetZoom * 10) / 10));
+    zoomRef.current = clampedZoom;
+    setZoomLevel(clampedZoom);
+
+    const hwRange = hardwareZoomRangeRef.current;
+    const videoTrack = mediaStreamRef.current?.getVideoTracks()[0];
+
+    if (hwRange && hwRange.max > 1 && videoTrack && typeof videoTrack.applyConstraints === 'function') {
+      const targetHw = Math.min(hwRange.max, Math.max(hwRange.min, clampedZoom));
+      hardwareZoomAppliedRef.current = targetHw;
+      const leftoverDigital = Math.max(1, clampedZoom / Math.max(1, targetHw));
+      digitalZoomRef.current = leftoverDigital;
+      setDigitalZoomScale(leftoverDigital);
+
+      const hwConstraint: ExtendedVideoConstraintSet = { zoom: targetHw };
+      void videoTrack
+        .applyConstraints({ advanced: [hwConstraint as MediaTrackConstraintSet] })
+        .catch(() => {
+          hardwareZoomAppliedRef.current = 1;
+          digitalZoomRef.current = clampedZoom;
+          setDigitalZoomScale(clampedZoom);
+        });
+    } else {
+      hardwareZoomAppliedRef.current = 1;
+      digitalZoomRef.current = clampedZoom;
+      setDigitalZoomScale(clampedZoom);
+    }
+  }, []);
+
+  const triggerTapToFocus = useCallback((normX: number, normY: number, xPct: number, yPct: number) => {
+    if (focusResetTimerRef.current !== null) {
+      window.clearTimeout(focusResetTimerRef.current);
+      focusResetTimerRef.current = null;
+    }
+
+    setFocusReticle({ xPct, yPct, status: 'focusing' });
+
+    const videoTrack = mediaStreamRef.current?.getVideoTracks()[0];
+    if (videoTrack && typeof videoTrack.applyConstraints === 'function') {
+      let caps: ExtendedVideoCapabilities = {};
+      try {
+        caps = (videoTrack.getCapabilities?.() || {}) as ExtendedVideoCapabilities;
+      } catch {
+        caps = {};
+      }
+
+      const focusModes = caps.focusMode || [];
+      const tapSet: ExtendedVideoConstraintSet = {
+        pointsOfInterest: [{ x: Math.max(0, Math.min(1, normX)), y: Math.max(0, Math.min(1, normY)) }],
+      };
+      if (focusModes.includes('single-shot')) {
+        tapSet.focusMode = 'single-shot';
+      } else if (focusModes.includes('continuous')) {
+        tapSet.focusMode = 'continuous';
+      }
+      if (caps.exposureMode?.includes('continuous')) {
+        tapSet.exposureMode = 'continuous';
+      }
+
+      void videoTrack
+        .applyConstraints({ advanced: [tapSet as MediaTrackConstraintSet] })
+        .catch(() => {});
+
+      focusResetTimerRef.current = window.setTimeout(() => {
+        setFocusReticle((prev) => (prev ? { ...prev, status: 'locked' } : null));
+        if (focusModes.includes('continuous') && videoTrack.readyState === 'live') {
+          const contSet: ExtendedVideoConstraintSet = { focusMode: 'continuous' };
+          void videoTrack
+            .applyConstraints({ advanced: [contSet as MediaTrackConstraintSet] })
+            .catch(() => {});
+        }
+        focusResetTimerRef.current = window.setTimeout(() => {
+          setFocusReticle(null);
+        }, 700);
+      }, 360);
+    } else {
+      focusResetTimerRef.current = window.setTimeout(() => {
+        setFocusReticle((prev) => (prev ? { ...prev, status: 'locked' } : null));
+        focusResetTimerRef.current = window.setTimeout(() => {
+          setFocusReticle(null);
+        }, 650);
+      }, 320);
+    }
+  }, []);
 
   const revokeBurstFrames = useCallback(() => {
     if (burstFramesRef.current.length > 0) {
@@ -539,9 +655,17 @@ export const ProCameraModal: React.FC<ProCameraModalProps> = ({
     e.target.value = '';
   };
 
-  // Release cached audio track on full unmount
+  // Release cached audio track & AF timers on full unmount
   useEffect(() => {
     return () => {
+      if (tapDelayTimerRef.current !== null) {
+        window.clearTimeout(tapDelayTimerRef.current);
+        tapDelayTimerRef.current = null;
+      }
+      if (focusResetTimerRef.current !== null) {
+        window.clearTimeout(focusResetTimerRef.current);
+        focusResetTimerRef.current = null;
+      }
       if (audioTrackRef.current) {
         try {
           audioTrackRef.current.stop();
@@ -556,6 +680,15 @@ export const ProCameraModal: React.FC<ProCameraModalProps> = ({
   // Fast camera acquisition + instant front/back lens switching (caches deviceIds & reuses mic track)
   useEffect(() => {
     if (!isOpen) {
+      if (tapDelayTimerRef.current !== null) {
+        window.clearTimeout(tapDelayTimerRef.current);
+        tapDelayTimerRef.current = null;
+      }
+      if (focusResetTimerRef.current !== null) {
+        window.clearTimeout(focusResetTimerRef.current);
+        focusResetTimerRef.current = null;
+      }
+      setFocusReticle(null);
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         try {
           mediaRecorderRef.current.stop();
@@ -720,15 +853,60 @@ export const ProCameraModal: React.FC<ProCameraModalProps> = ({
         throw lastError instanceof Error ? lastError : new Error('Unable to start live camera.');
       }
 
-      // 2. Silently request 4K/HD resolution AFTER stream starts so low-to-mid-range Android cameras never fail
+      // 2. Silently request 4K/HD resolution + Continuous Auto-Focus/Exposure/WhiteBalance AFTER stream starts
       const videoTrack = stream.getVideoTracks()[0];
+      hardwareZoomRangeRef.current = null;
+      hardwareZoomAppliedRef.current = 1;
+      digitalZoomRef.current = zoomRef.current;
+      setDigitalZoomScale(zoomRef.current);
+
       if (videoTrack && typeof videoTrack.applyConstraints === 'function') {
+        let caps: ExtendedVideoCapabilities = {};
+        try {
+          caps = (videoTrack.getCapabilities?.() || {}) as ExtendedVideoCapabilities;
+        } catch {
+          caps = {};
+        }
+
+        if (caps.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max > 1) {
+          hardwareZoomRangeRef.current = {
+            min: typeof caps.zoom.min === 'number' ? caps.zoom.min : 1,
+            max: caps.zoom.max,
+          };
+        }
+
+        const proAdvanced: ExtendedVideoConstraintSet = {};
+        if (caps.focusMode?.includes('continuous')) {
+          proAdvanced.focusMode = 'continuous';
+          setContinuousAfActive(true);
+        } else {
+          setContinuousAfActive(false);
+        }
+        if (caps.exposureMode?.includes('continuous')) {
+          proAdvanced.exposureMode = 'continuous';
+        }
+        if (caps.whiteBalanceMode?.includes('continuous')) {
+          proAdvanced.whiteBalanceMode = 'continuous';
+        }
+
+        const wantFps = SONY_PRO_PRESETS[sonyPresetRef.current]?.targetFps || 60;
+        const hasAdvancedKeys = Object.keys(proAdvanced).length > 0;
+
         await videoTrack
           .applyConstraints({
             width: { ideal: wantW },
             height: { ideal: wantH },
+            frameRate: { ideal: wantFps },
+            ...(hasAdvancedKeys ? { advanced: [proAdvanced as MediaTrackConstraintSet] } : {}),
           })
-          .catch(() => {});
+          .catch(() =>
+            videoTrack
+              .applyConstraints({
+                width: { ideal: wantW },
+                height: { ideal: wantH },
+              })
+              .catch(() => {})
+          );
       }
 
       const freshAudio = stream.getAudioTracks()[0];
@@ -900,7 +1078,7 @@ export const ProCameraModal: React.FC<ProCameraModalProps> = ({
         nightModeRef.current,
         sonyPresetRef.current
       );
-      const zoom = Math.max(1, zoomRef.current);
+      const zoom = Math.max(1, digitalZoomRef.current);
 
       ctx.save();
       if ('filter' in ctx) {
@@ -2158,7 +2336,7 @@ export const ProCameraModal: React.FC<ProCameraModalProps> = ({
               {/* Creator Download Privacy Toggle */}
               <div className="rounded-xl bg-neutral-900/90 border border-neutral-800 px-2.5 py-2 space-y-1.5">
                 <p className="text-[10px] font-bold text-neutral-300 leading-tight">
-                  Allow others to download your video? (Kya koi download kar sakta hai?)
+                  Allow Video Download &amp; Sharing
                 </p>
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
@@ -2171,7 +2349,7 @@ export const ProCameraModal: React.FC<ProCameraModalProps> = ({
                     }`}
                   >
                     <Download className="w-3 h-3" />
-                    <span>Yes, Allow Download</span>
+                    <span>ON — Allow</span>
                   </button>
                   <button
                     type="button"
@@ -2183,7 +2361,7 @@ export const ProCameraModal: React.FC<ProCameraModalProps> = ({
                     }`}
                   >
                     <Lock className="w-3 h-3" />
-                    <span>No, Keep Private</span>
+                    <span>OFF — Lock</span>
                   </button>
                 </div>
               </div>
@@ -2507,18 +2685,84 @@ export const ProCameraModal: React.FC<ProCameraModalProps> = ({
             </div>
           </div>
         ) : (
-          /* ACTIVE SONY A1 / A9 III HARDWARE-ACCELERATED VIEWFINDER (Double-tap to flip camera) */
+          /* ACTIVE SONY A1 / A9 III HARDWARE-ACCELERATED VIEWFINDER (Pinch to Zoom + Tap to Focus + Double-tap to flip) */
           <div
-            onClick={() => {
+            onTouchStart={(e) => {
+              if (e.touches.length === 2) {
+                if (tapDelayTimerRef.current !== null) {
+                  window.clearTimeout(tapDelayTimerRef.current);
+                  tapDelayTimerRef.current = null;
+                }
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                pinchStateRef.current = {
+                  initialDistance: Math.max(10, Math.hypot(dx, dy)),
+                  startZoom: zoomRef.current,
+                };
+                wasMultiTouchPinchRef.current = true;
+              }
+            }}
+            onTouchMove={(e) => {
+              if (e.touches.length === 2 && pinchStateRef.current) {
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                const dist = Math.hypot(dx, dy);
+                const ratio = dist / pinchStateRef.current.initialDistance;
+                applyCameraZoom(pinchStateRef.current.startZoom * ratio);
+              }
+            }}
+            onTouchEnd={(e) => {
+              if (e.touches.length < 2 && pinchStateRef.current) {
+                pinchStateRef.current = null;
+                lastPinchEndMsRef.current = Date.now();
+                window.setTimeout(() => {
+                  wasMultiTouchPinchRef.current = false;
+                }, 260);
+              }
+            }}
+            onTouchCancel={() => {
+              pinchStateRef.current = null;
+              wasMultiTouchPinchRef.current = false;
+            }}
+            onClick={(e) => {
+              if (
+                wasMultiTouchPinchRef.current ||
+                Date.now() - lastPinchEndMsRef.current < 260 ||
+                (e.target as HTMLElement).closest('button, input, label')
+              ) {
+                return;
+              }
+
+              const rect = e.currentTarget.getBoundingClientRect();
+              const xPct = rect.width > 0 ? Math.max(6, Math.min(94, ((e.clientX - rect.left) / rect.width) * 100)) : 50;
+              const yPct = rect.height > 0 ? Math.max(8, Math.min(90, ((e.clientY - rect.top) / rect.height) * 100)) : 50;
+              const rawNormX = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+              const normX = facingMode === 'user' ? 1 - rawNormX : rawNormX;
+              const normY = rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0.5;
+
               const now = Date.now();
-              if (now - viewfinderTapRef.current < 300) {
+              if (now - viewfinderTapRef.current < 280) {
+                if (tapDelayTimerRef.current !== null) {
+                  window.clearTimeout(tapDelayTimerRef.current);
+                  tapDelayTimerRef.current = null;
+                }
                 viewfinderTapRef.current = 0;
+                setFocusReticle(null);
                 handleFlipCamera();
               } else {
                 viewfinderTapRef.current = now;
+                if (tapDelayTimerRef.current !== null) {
+                  window.clearTimeout(tapDelayTimerRef.current);
+                }
+                tapDelayTimerRef.current = window.setTimeout(() => {
+                  tapDelayTimerRef.current = null;
+                  if (viewfinderTapRef.current === now) {
+                    triggerTapToFocus(normX, normY, xPct, yPct);
+                  }
+                }, 240);
               }
             }}
-            className="relative w-full h-full sm:max-w-md sm:max-h-[760px] rounded-none sm:rounded-3xl overflow-hidden bg-black border-0 sm:border sm:border-neutral-800 shadow-2xl flex flex-col justify-between"
+            className="relative w-full h-full sm:max-w-md sm:max-h-[760px] rounded-none sm:rounded-3xl overflow-hidden bg-black border-0 sm:border sm:border-neutral-800 shadow-2xl flex flex-col justify-between touch-none"
           >
             {!isSimulatedFeed ? (
               <div className="relative w-full h-full overflow-hidden bg-black [transform:translateZ(0)] [will-change:transform]">
@@ -2533,11 +2777,11 @@ export const ProCameraModal: React.FC<ProCameraModalProps> = ({
                   }}
                   style={{
                     filter: activeCanvasFallbackFilter,
-                    transform: `translateZ(0) scale(${zoomLevel}) scaleX(${facingMode === 'user' ? -1 : 1})`,
+                    transform: `translateZ(0) scale(${digitalZoomScale}) scaleX(${facingMode === 'user' ? -1 : 1})`,
                     willChange: 'transform',
                     backfaceVisibility: 'hidden',
                   }}
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-cover transition-transform duration-75 ease-out"
                 />
                 {!isCameraReady && !hasInitializedOnceRef.current && (
                   <div className="absolute inset-0 flex items-center justify-center bg-black/75 pointer-events-none">
@@ -2687,6 +2931,30 @@ export const ProCameraModal: React.FC<ProCameraModalProps> = ({
               <div className="absolute inset-0 pointer-events-none z-20 border-4 border-red-500 rounded-2xl sm:rounded-3xl" />
             )}
 
+            {/* Animated Tap-to-Focus Reticle */}
+            {focusReticle && (
+              <div
+                style={{ left: `${focusReticle.xPct}%`, top: `${focusReticle.yPct}%` }}
+                className="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none z-30"
+              >
+                <div
+                  className={`w-16 h-16 rounded-2xl border-2 flex items-center justify-center transition-all duration-200 ${
+                    focusReticle.status === 'locked'
+                      ? 'scale-90 border-emerald-400 shadow-[0_0_16px_rgba(52,211,153,0.5)]'
+                      : 'scale-110 border-amber-400 shadow-[0_0_16px_rgba(251,191,36,0.5)]'
+                  }`}
+                >
+                  <span
+                    className={`px-1.5 py-0.5 rounded bg-black/75 text-[8px] font-black tracking-wider ${
+                      focusReticle.status === 'locked' ? 'text-emerald-300' : 'text-amber-300'
+                    }`}
+                  >
+                    {focusReticle.status === 'locked' ? 'AF LOCKED' : 'AF-S'}
+                  </span>
+                </div>
+              </div>
+            )}
+
             {/* Top Viewfinder Live Shutter/ISO/FPS Telemetry HUD */}
             <div className="absolute top-3 left-3 right-3 z-30 flex flex-col gap-1.5 pointer-events-none">
               <div className="flex items-center justify-between gap-2">
@@ -2705,6 +2973,10 @@ export const ProCameraModal: React.FC<ProCameraModalProps> = ({
                 )}
 
                 <div className="flex items-center gap-1.5 bg-black/80 px-2.5 py-1 rounded-full border border-white/15 text-[10px] font-bold text-neutral-200">
+                  <span className="text-emerald-300 font-black">
+                    {continuousAfActive ? 'AF-C' : 'AF'}
+                  </span>
+                  <span className="text-neutral-600">·</span>
                   <Volume2 className="w-3 h-3 text-emerald-400" />
                   <span>{facingMode === 'user' ? 'Front' : 'Back'}</span>
                 </div>
@@ -2718,31 +2990,59 @@ export const ProCameraModal: React.FC<ProCameraModalProps> = ({
                 <span className="text-neutral-600">·</span>
                 <span className="text-emerald-300">{activeSonyConfig.aperture}</span>
                 <span className="text-neutral-600">·</span>
+                <span className="text-amber-300">{zoomLevel.toFixed(1)}x</span>
+                <span className="text-neutral-600">·</span>
                 <span className="text-pink-300">{selectedFilter.shortLabel}</span>
               </div>
             </div>
 
-            {/* Bottom Overlay inside Viewfinder: Zoom Pills + Scrollable Real-Time Filter Bar */}
-            <div className="absolute bottom-2 left-0 right-0 z-30 flex flex-col gap-2 px-2">
-              {/* Digital Zoom Stepper */}
-              <div className="flex items-center justify-center gap-1.5">
-                {[1.0, 1.5, 2.0, 3.0].map((z) => (
-                  <button
-                    key={z}
-                    type="button"
-                    onClick={() => {
-                      setZoomLevel(z);
-                      onShowToast(`Zoom ${z}x`);
-                    }}
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border transition-all cursor-pointer tabular-nums ${
-                      zoomLevel === z
-                        ? 'bg-amber-400 text-black border-amber-300 scale-105'
-                        : 'bg-black/70 text-white border-white/20 hover:bg-neutral-800'
-                    }`}
-                  >
-                    {z}x
-                  </button>
-                ))}
+            {/* Bottom Overlay inside Viewfinder: Smooth Zoom Slider + Pills + Scrollable Real-Time Filter Bar */}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              onTouchStart={(e) => e.stopPropagation()}
+              className="absolute bottom-2 left-0 right-0 z-30 flex flex-col gap-1.5 px-2"
+            >
+              {/* Smooth Pinch / Slider Zoom Control Bar */}
+              <div className="flex flex-col gap-1.5 bg-black/65 backdrop-blur-md rounded-2xl border border-white/10 px-2.5 py-1.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-black text-amber-300 tabular-nums min-w-[34px]">
+                    {zoomLevel.toFixed(1)}x
+                  </span>
+                  <input
+                    type="range"
+                    min={1}
+                    max={5}
+                    step={0.1}
+                    value={zoomLevel}
+                    onChange={(e) => applyCameraZoom(parseFloat(e.target.value))}
+                    aria-label="Camera Zoom Slider"
+                    className="flex-1 h-1.5 accent-amber-400 cursor-pointer"
+                  />
+                  <span className="text-[9px] font-bold text-neutral-400 hidden min-[360px]:inline">
+                    Pinch / Slide
+                  </span>
+                </div>
+
+                {/* Quick Digital Zoom Stepper Pills */}
+                <div className="flex items-center justify-center gap-1.5">
+                  {[1.0, 1.5, 2.0, 3.0, 5.0].map((z) => (
+                    <button
+                      key={z}
+                      type="button"
+                      onClick={() => {
+                        applyCameraZoom(z);
+                        onShowToast(`Zoom ${z.toFixed(1)}x`);
+                      }}
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black border transition-all cursor-pointer tabular-nums ${
+                        Math.abs(zoomLevel - z) < 0.08
+                          ? 'bg-amber-400 text-black border-amber-300 scale-105'
+                          : 'bg-black/70 text-white border-white/20 hover:bg-neutral-800'
+                      }`}
+                    >
+                      {z}x
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {/* Scrollable Live Camera Filters & Effects Bar */}

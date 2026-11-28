@@ -44,6 +44,7 @@ import {
   useBrandLogo,
 } from '../config/brandConfig';
 import { VideoThumbnail } from './VideoThumbnail';
+import { ThemeColorBar } from './ThemeColorBar';
 
 /**
  * Linked directly to centralized white-label brand config (src/config/brandConfig.ts).
@@ -602,6 +603,8 @@ const TopBarComponent: React.FC<TopBarProps> = ({
 
       {/* Primary Action Controls */}
       <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        <ThemeColorBar variant="desktop" onThemeChanged={onShowToast} />
+
         {/* Lite / RAM Saver Mode Toggle */}
         <button
           type="button"

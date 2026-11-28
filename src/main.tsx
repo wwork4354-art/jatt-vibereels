@@ -2,8 +2,10 @@ import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
+import { initAppTheme } from './lib/appTheme';
 import { checkFrameSafety, installDevToolsProtection } from './utils/security';
 
+initAppTheme();
 installDevToolsProtection();
 const frameSafety = checkFrameSafety();
 

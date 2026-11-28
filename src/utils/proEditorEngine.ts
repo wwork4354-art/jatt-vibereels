@@ -1,3 +1,7 @@
+import { applyProWebGLEnhancement } from './webglEnhancer';
+
+export type ExportResolution = '1080p' | '2k' | '4k';
+
 export type ProFilterLutId =
   | 'original'
   | 'cinematic'
@@ -155,16 +159,28 @@ export interface KeyframeMarker {
   opacity: number; // 0..100
 }
 
+export type EnhancePresetId = 'custom' | 'natural_crisp' | 'ultra_4k_hdr' | 'lowlight_denoise';
+
 export interface EnhanceConfig {
   enabled: boolean;
   sharpness: number; // 0..100
   clarity: number; // 0..100
+  denoise: number; // 0..100
+  hdrBoost: number; // 0..100
+  vibrance: number; // 0..100
+  edgeRestore: number; // 0..100
+  preset: EnhancePresetId;
 }
 
 export const DEFAULT_ENHANCE_CONFIG: EnhanceConfig = {
   enabled: false,
-  sharpness: 65,
-  clarity: 30,
+  sharpness: 72,
+  clarity: 48,
+  denoise: 36,
+  hdrBoost: 45,
+  vibrance: 34,
+  edgeRestore: 64,
+  preset: 'ultra_4k_hdr',
 };
 
 export type EditorMaskShape =
@@ -455,21 +471,26 @@ export const SPEED_CURVE_PRESETS: {
 
 export function getStageDimensions(
   aspect: CropAspectPreset,
-  mode: 'preview' | '1080p' | '4k'
+  mode: 'preview' | ExportResolution
 ): { width: number; height: number } {
   if (mode === 'preview') {
     if (aspect === '16:9') return { width: 640, height: 360 };
     if (aspect === '1:1') return { width: 480, height: 480 };
     return { width: 360, height: 640 };
   }
-  const is4k = mode === '4k';
   if (aspect === '16:9') {
-    return is4k ? { width: 3840, height: 2160 } : { width: 1920, height: 1080 };
+    if (mode === '4k') return { width: 3840, height: 2160 };
+    if (mode === '2k') return { width: 2560, height: 1440 };
+    return { width: 1920, height: 1080 };
   }
   if (aspect === '1:1') {
-    return is4k ? { width: 2160, height: 2160 } : { width: 1080, height: 1080 };
+    if (mode === '4k') return { width: 2160, height: 2160 };
+    if (mode === '2k') return { width: 1440, height: 1440 };
+    return { width: 1080, height: 1080 };
   }
-  return is4k ? { width: 2160, height: 3840 } : { width: 1080, height: 1920 };
+  if (mode === '4k') return { width: 2160, height: 3840 };
+  if (mode === '2k') return { width: 1440, height: 2560 };
+  return { width: 1080, height: 1920 };
 }
 
 export function evaluateSpeedMultiplierAtProgress(
@@ -538,11 +559,12 @@ export function mapClipProgressToSourceTime(
 export function buildBlendedCssFilter(options: TimelineRenderOptions): string {
   const lut = options.filterLut;
   const k = Math.max(0, Math.min(1, options.lutIntensity / 100));
-  const enhanceClarity = options.enhance?.enabled ? (options.enhance.clarity / 100) * 18 : 0;
-  const enhanceBright = options.enhance?.enabled ? (options.enhance.sharpness / 100) * 4 : 0;
+  const enhanceClarity = options.enhance?.enabled ? (options.enhance.clarity / 100) * 14 : 0;
+  const enhanceBright = options.enhance?.enabled ? (options.enhance.sharpness / 100) * 3 : 0;
+  const enhanceVib = options.enhance?.enabled ? ((options.enhance.vibrance ?? 0) / 100) * 10 : 0;
   const b = 100 + (lut.brightness - 100) * k + options.brightnessAdj + enhanceBright;
   const c = 100 + (lut.contrast - 100) * k + options.contrastAdj + enhanceClarity;
-  const s = Math.max(0, 100 + (lut.saturate - 100) * k + options.saturateAdj + enhanceClarity * 0.4);
+  const s = Math.max(0, 100 + (lut.saturate - 100) * k + options.saturateAdj + enhanceVib);
   const h = lut.hueRotate * k;
   const sep = lut.sepia * k;
   const gs = lut.grayscale * k;
@@ -948,6 +970,24 @@ export function applyEnhanceSharpen(
   } catch {
     // ignore tainted/memory-constrained canvas cleanly
   }
+}
+
+export function applyProEnhancePipeline(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  config: EnhanceConfig
+): void {
+  if (!config.enabled || width < 4 || height < 4) return;
+  const appliedGpu = applyProWebGLEnhancement(ctx, width, height, config);
+  if (appliedGpu) return;
+
+  // CPU multi-pass fallback when WebGL is unavailable or texture exceeds GPU limits
+  const combinedStrength = Math.min(
+    1,
+    (config.sharpness * 0.65 + (config.edgeRestore ?? config.clarity) * 0.35) / 100
+  );
+  applyEnhanceSharpen(ctx, width, height, combinedStrength);
 }
 
 function traceMaskShapePath(

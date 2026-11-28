@@ -1040,6 +1040,69 @@ export async function updatePostMetricsInSupabase(
   }
 }
 
+export async function updatePostAllowDownload(
+  postId: string,
+  mediaUrl: string | undefined,
+  allowDownload: boolean,
+  isSupabasePost?: boolean
+): Promise<void> {
+  savePostPrivacyMeta([postId, mediaUrl], allowDownload);
+
+  for (const cacheKey of [LOCAL_USER_POSTS_KEY, GLOBAL_FEED_CACHE_KEY]) {
+    try {
+      const raw = localStorage.getItem(cacheKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          let touched = false;
+          const updated = parsed.map((p: VideoPost) => {
+            if (p?.id !== postId) return p;
+            touched = true;
+            return { ...p, allowDownload };
+          });
+          if (touched) {
+            localStorage.setItem(cacheKey, JSON.stringify(updated));
+          }
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  if (!supabase || !isSupabaseConfigured || !isSupabasePost) {
+    return;
+  }
+
+  try {
+    const { data: row } = await supabase
+      .from('posts')
+      .select('caption')
+      .eq('id', postId)
+      .maybeSingle();
+
+    const { cleanCaption } = stripPrivateCaptionMarker(
+      typeof row?.caption === 'string' ? row.caption : ''
+    );
+    const nextCaption = allowDownload
+      ? cleanCaption
+      : `${cleanCaption} ${NO_DOWNLOAD_CAPTION_MARKER}`.trim();
+
+    const payload: Record<string, unknown> = { caption: nextCaption };
+    if (schemaCapabilities.postsHasAllowDownload) {
+      payload.allow_download = allowDownload;
+    }
+
+    const { error } = await supabase.from('posts').update(payload).eq('id', postId);
+    if (error && (error.code === 'PGRST204' || error.code === '42703')) {
+      schemaCapabilities.postsHasAllowDownload = false;
+      await supabase.from('posts').update({ caption: nextCaption }).eq('id', postId);
+    }
+  } catch {
+    // ignore optional remote sync failure
+  }
+}
+
 // =========================================================================
 // Profiles Sync, Public Creator Channels, Search & Profile Views
 // =========================================================================

@@ -93,10 +93,12 @@ import {
   drawProTimelineFrame,
   evaluateSpeedMultiplierAtProgress,
   mapClipProgressToSourceTime,
-  applyEnhanceSharpen,
+  applyProEnhancePipeline,
   getStageDimensions,
+  ExportResolution,
   TimelineRenderOptions,
 } from '../utils/proEditorEngine';
+import { disposeWebGLEnhancer } from '../utils/webglEnhancer';
 import { ProTimeline } from './ProTimeline';
 import { StudioProToolPanels } from './StudioProToolPanels';
 import {
@@ -146,8 +148,6 @@ const MASK_SHAPE_OPTIONS: { id: EditorMaskShape; label: string; desc: string }[]
   { id: 'split', label: 'Split', desc: 'Linear divider' },
   { id: 'rectangle', label: 'Film Box', desc: 'Rounded frame' },
 ];
-
-type ExportResolution = '1080p' | '4k';
 
 const TEXT_COLOR_SWATCHES = [
   '#ffffff',
@@ -291,6 +291,10 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
   const [enhanceConfig, setEnhanceConfig] = useState<EnhanceConfig>({
     ...DEFAULT_ENHANCE_CONFIG,
   });
+  const [enhanceSplitCompare, setEnhanceSplitCompare] = useState(true);
+  const [splitComparePercent, setSplitComparePercent] = useState(50);
+  const [isEnhancingPreview, setIsEnhancingPreview] = useState(false);
+  const [enhancePreviewProgress, setEnhancePreviewProgress] = useState(0);
 
   // Draggable Stickers
   const [stickers, setStickers] = useState<EditorStickerLayer[]>([]);
@@ -333,6 +337,9 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
   const overlayFileInputRef = useRef<HTMLInputElement | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const previewOrigCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const previewEnhCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const enhanceRunTimerRef = useRef<number | null>(null);
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
   const inspectorBodyRef = useRef<HTMLDivElement | null>(null);
   const textInputRef = useRef<HTMLInputElement | null>(null);
@@ -743,6 +750,7 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
 
     if (!isOpen) {
       pauseStudioPlayback();
+      disposeWebGLEnhancer();
       return () => {
         soundEngine.stopPreviewTrack();
       };
@@ -774,6 +782,10 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
     const cache = mediaElementCacheRef.current;
     const urls = objectUrlsRef.current;
     return () => {
+      if (enhanceRunTimerRef.current !== null) {
+        window.clearInterval(enhanceRunTimerRef.current);
+      }
+      disposeWebGLEnhancer();
       cache.forEach((el) => {
         if (el instanceof HTMLVideoElement) el.pause();
       });
@@ -989,6 +1001,116 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
       });
     };
 
+    const renderPreviewFrameWithEnhance = (frameTimeSec: number) => {
+      if (!enhanceConfig.enabled) {
+        drawProTimelineFrame(
+          ctx,
+          canvas.width,
+          canvas.height,
+          frameTimeSec,
+          spans,
+          mediaElementCacheRef.current,
+          renderOptions
+        );
+        return;
+      }
+
+      if (!enhanceSplitCompare) {
+        drawProTimelineFrame(
+          ctx,
+          canvas.width,
+          canvas.height,
+          frameTimeSec,
+          spans,
+          mediaElementCacheRef.current,
+          renderOptions
+        );
+        applyProEnhancePipeline(ctx, canvas.width, canvas.height, enhanceConfig);
+        return;
+      }
+
+      // Before / After interactive split-screen comparison
+      let origCanvas = previewOrigCanvasRef.current;
+      if (!origCanvas) {
+        origCanvas = document.createElement('canvas');
+        previewOrigCanvasRef.current = origCanvas;
+      }
+      let enhCanvas = previewEnhCanvasRef.current;
+      if (!enhCanvas) {
+        enhCanvas = document.createElement('canvas');
+        previewEnhCanvasRef.current = enhCanvas;
+      }
+      if (origCanvas.width !== canvas.width || origCanvas.height !== canvas.height) {
+        origCanvas.width = canvas.width;
+        origCanvas.height = canvas.height;
+      }
+      if (enhCanvas.width !== canvas.width || enhCanvas.height !== canvas.height) {
+        enhCanvas.width = canvas.width;
+        enhCanvas.height = canvas.height;
+      }
+
+      const origCtx = origCanvas.getContext('2d');
+      const enhCtx = enhCanvas.getContext('2d');
+      if (!origCtx || !enhCtx) {
+        drawProTimelineFrame(
+          ctx,
+          canvas.width,
+          canvas.height,
+          frameTimeSec,
+          spans,
+          mediaElementCacheRef.current,
+          renderOptions
+        );
+        applyProEnhancePipeline(ctx, canvas.width, canvas.height, enhanceConfig);
+        return;
+      }
+
+      const origOptions: TimelineRenderOptions = {
+        ...renderOptions,
+        enhance: { ...enhanceConfig, enabled: false },
+      };
+
+      drawProTimelineFrame(
+        origCtx,
+        canvas.width,
+        canvas.height,
+        frameTimeSec,
+        spans,
+        mediaElementCacheRef.current,
+        origOptions
+      );
+
+      drawProTimelineFrame(
+        enhCtx,
+        canvas.width,
+        canvas.height,
+        frameTimeSec,
+        spans,
+        mediaElementCacheRef.current,
+        renderOptions
+      );
+      applyProEnhancePipeline(enhCtx, canvas.width, canvas.height, enhanceConfig);
+
+      const splitX = Math.max(
+        1,
+        Math.min(canvas.width - 1, Math.round((splitComparePercent / 100) * canvas.width))
+      );
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(origCanvas, 0, 0, splitX, canvas.height, 0, 0, splitX, canvas.height);
+      ctx.drawImage(
+        enhCanvas,
+        splitX,
+        0,
+        canvas.width - splitX,
+        canvas.height,
+        splitX,
+        0,
+        canvas.width - splitX,
+        canvas.height
+      );
+    };
+
     const tick = (now: number) => {
       const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
       lastNow = now;
@@ -1004,18 +1126,7 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
       }
 
       syncVideosToTime(currentT, isPlaying && !isExporting);
-      drawProTimelineFrame(
-        ctx,
-        canvas.width,
-        canvas.height,
-        currentT,
-        spans,
-        mediaElementCacheRef.current,
-        renderOptions
-      );
-      if (enhanceConfig.enabled) {
-        applyEnhanceSharpen(ctx, canvas.width, canvas.height, enhanceConfig.sharpness / 100);
-      }
+      renderPreviewFrameWithEnhance(currentT);
 
       if (isPlaying && !isExporting) {
         rafId = requestAnimationFrame(tick);
@@ -1026,18 +1137,7 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
       rafId = requestAnimationFrame(tick);
     } else {
       syncVideosToTime(playheadRef.current, false);
-      drawProTimelineFrame(
-        ctx,
-        canvas.width,
-        canvas.height,
-        playheadRef.current,
-        spans,
-        mediaElementCacheRef.current,
-        renderOptions
-      );
-      if (enhanceConfig.enabled) {
-        applyEnhanceSharpen(ctx, canvas.width, canvas.height, enhanceConfig.sharpness / 100);
-      }
+      renderPreviewFrameWithEnhance(playheadRef.current);
     }
 
     return () => cancelAnimationFrame(rafId);
@@ -1051,6 +1151,9 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
     originalVolume,
     renderOptions,
     playheadTime,
+    enhanceConfig,
+    enhanceSplitCompare,
+    splitComparePercent,
   ]);
 
   if (!isOpen) return null;
@@ -1400,6 +1503,8 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
     setClipAnimation({ ...DEFAULT_ANIMATION_CONFIG });
     setKeyframes([]);
     setEnhanceConfig({ ...DEFAULT_ENHANCE_CONFIG });
+    setEnhanceSplitCompare(true);
+    setSplitComparePercent(50);
     setOriginalVolume(100);
     setBgAudioVolume(80);
     setStickers([]);
@@ -1466,6 +1571,74 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
     } else {
       setMainMask((prev) => updater(prev));
     }
+  };
+
+  const handleRunEnhance4K = (targetRes: ExportResolution = '4k') => {
+    if (enhanceRunTimerRef.current !== null) {
+      window.clearInterval(enhanceRunTimerRef.current);
+      enhanceRunTimerRef.current = null;
+    }
+    setExportResolution(targetRes);
+    setIsEnhancingPreview(true);
+    setEnhancePreviewProgress(12);
+
+    let progress = 12;
+    enhanceRunTimerRef.current = window.setInterval(() => {
+      progress = Math.min(100, progress + 22);
+      setEnhancePreviewProgress(progress);
+      if (progress >= 100) {
+        if (enhanceRunTimerRef.current !== null) {
+          window.clearInterval(enhanceRunTimerRef.current);
+          enhanceRunTimerRef.current = null;
+        }
+        setEnhanceConfig((prev) =>
+          prev.enabled
+            ? prev
+            : {
+                ...prev,
+                enabled: true,
+                preset: 'ultra_4k_hdr',
+                sharpness: 78,
+                clarity: 54,
+                denoise: 36,
+                hdrBoost: 56,
+                vibrance: 42,
+                edgeRestore: 74,
+              }
+        );
+        setEnhanceSplitCompare(true);
+        setSplitComparePercent(50);
+        setIsEnhancingPreview(false);
+        onShowToast?.(
+          `4K Ultra HD AI Enhancer active (${targetRes.toUpperCase()}). Drag Before/After divider on preview!`
+        );
+      }
+    }, 85);
+  };
+
+  const handleSplitDividerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const stage = canvasStageRef.current;
+    if (!stage) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+
+    const updateSplit = (clientX: number) => {
+      const r = stage.getBoundingClientRect();
+      if (r.width <= 0) return;
+      const pct = Math.max(6, Math.min(94, ((clientX - r.left) / r.width) * 100));
+      setSplitComparePercent(Number(pct.toFixed(1)));
+    };
+
+    updateSplit(e.clientX);
+    const onMove = (ev: PointerEvent) => updateSplit(ev.clientX);
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   // Drag-to-Position Overlays, Masks, Text, or Stickers directly on 9:16 Video Canvas
@@ -1843,7 +2016,7 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
       renderOptions
     );
     if (enhanceConfig.enabled) {
-      applyEnhanceSharpen(ctx, outW, outH, enhanceConfig.sharpness / 100);
+      applyProEnhancePipeline(ctx, outW, outH, enhanceConfig);
     }
 
     const blob = await new Promise<Blob | null>((resolve) =>
@@ -1912,7 +2085,7 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
 
     const attemptRender = async (res: ExportResolution): Promise<{ file: File; posterDataUrl: string }> => {
       const { width: outW, height: outH } = getStageDimensions(cropConfig.aspect, res);
-      const bps = res === '4k' ? 22_000_000 : 12_000_000;
+      const bps = res === '4k' ? 28_000_000 : res === '2k' ? 16_000_000 : 10_000_000;
 
       const canvas = document.createElement('canvas');
       canvas.width = outW;
@@ -1935,7 +2108,7 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
         renderOptions
       );
       if (enhanceConfig.enabled) {
-        applyEnhanceSharpen(ctx, outW, outH, enhanceConfig.sharpness / 100);
+        applyProEnhancePipeline(ctx, outW, outH, enhanceConfig);
       }
       let posterDataUrl = '';
       try {
@@ -2154,7 +2327,7 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
             renderOptions
           );
           if (enhanceConfig.enabled) {
-            applyEnhanceSharpen(ctx, outW, outH, enhanceConfig.sharpness / 100);
+            applyProEnhancePipeline(ctx, outW, outH, enhanceConfig);
           }
 
           if (elapsed >= renderDuration) {
@@ -2197,9 +2370,20 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
       return { ...result, isVideo: true };
     } catch (err) {
       if (exportResolution === '4k') {
-        onShowToast?.('Device encoder busy at 4K — cleanly falling back to 1080p HD...');
-        const fallback = await attemptRender('1080p');
-        return { ...fallback, isVideo: true };
+        onShowToast?.('Device encoder busy at 4K — cleanly falling back to 2K QHD...');
+        try {
+          const fallback2k = await attemptRender('2k');
+          return { ...fallback2k, isVideo: true };
+        } catch {
+          onShowToast?.('Falling back to 1080p Full HD...');
+          const fallback1080 = await attemptRender('1080p');
+          return { ...fallback1080, isVideo: true };
+        }
+      }
+      if (exportResolution === '2k') {
+        onShowToast?.('Device encoder busy at 2K — cleanly falling back to 1080p HD...');
+        const fallback1080 = await attemptRender('1080p');
+        return { ...fallback1080, isVideo: true };
       }
       throw err;
     }
@@ -2583,7 +2767,7 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
           {clips.length > 0 && (
             <>
               <div className="flex items-center bg-neutral-900 border border-neutral-800 rounded-xl p-0.5">
-                {(['1080p', '4k'] as const).map((res) => (
+                {(['1080p', '2k', '4k'] as const).map((res) => (
                   <button
                     key={res}
                     type="button"
@@ -2835,6 +3019,30 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
                   <>
                     <div className="absolute inset-y-0 left-1/2 w-px bg-cyan-400/55 pointer-events-none" />
                     <div className="absolute inset-x-0 top-1/2 h-px bg-cyan-400/55 pointer-events-none" />
+                  </>
+                )}
+
+                {/* Interactive Before / After Split-Screen Comparison Divider */}
+                {enhanceConfig.enabled && enhanceSplitCompare && (
+                  <>
+                    <div
+                      style={{ left: `${splitComparePercent}%` }}
+                      onPointerDown={handleSplitDividerPointerDown}
+                      onTouchStart={(e) => e.stopPropagation()}
+                      className="absolute inset-y-0 -translate-x-1/2 w-8 flex flex-col items-center justify-center cursor-ew-resize z-20 touch-none"
+                      aria-label="Drag Before After Comparison Slider"
+                    >
+                      <div className="w-0.5 h-full bg-white/95 shadow-[0_0_8px_rgba(0,0,0,0.9)]" />
+                      <div className="absolute top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-cyan-400 text-black border-2 border-white shadow-lg flex items-center justify-center">
+                        <ArrowLeftRight className="w-4 h-4" />
+                      </div>
+                    </div>
+                    <div className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[10px] font-bold text-neutral-300 pointer-events-none z-10">
+                      Original
+                    </div>
+                    <div className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-md bg-cyan-500/85 border border-cyan-200/40 text-[10px] font-black text-black pointer-events-none z-10">
+                      {exportResolution.toUpperCase()} Enhanced
+                    </div>
                   </>
                 )}
 
@@ -3987,7 +4195,7 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
                     </div>
                     <div className="rounded-2xl bg-neutral-900 border border-neutral-800 p-3 space-y-2">
                       <p className="text-xs font-black text-white">
-                        Allow others to download your video?
+                        Allow Video Download &amp; Sharing
                       </p>
                       <div className="grid grid-cols-2 gap-2">
                         <button
@@ -4000,7 +4208,7 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
                           }`}
                         >
                           <Download className="w-3.5 h-3.5" />
-                          <span>Yes, Allow</span>
+                          <span>ON — Allow</span>
                         </button>
                         <button
                           type="button"
@@ -4012,7 +4220,7 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
                           }`}
                         >
                           <Lock className="w-3.5 h-3.5" />
-                          <span>No, Private</span>
+                          <span>OFF — Lock</span>
                         </button>
                       </div>
                     </div>
@@ -4464,6 +4672,20 @@ export const PhotoVideoEditorModal: React.FC<PhotoVideoEditorModalProps> = ({
                   onScrubTo={handleScrub}
                   enhanceConfig={enhanceConfig}
                   onSetEnhanceConfig={setEnhanceConfig}
+                  onRunEnhance4K={handleRunEnhance4K}
+                  isEnhancingPreview={isEnhancingPreview}
+                  enhanceProgressPct={enhancePreviewProgress}
+                  splitCompareEnabled={enhanceSplitCompare}
+                  onToggleSplitCompare={() => {
+                    if (!enhanceConfig.enabled) {
+                      setEnhanceConfig((prev) => ({ ...prev, enabled: true }));
+                      setEnhanceSplitCompare(true);
+                    } else {
+                      setEnhanceSplitCompare((prev) => !prev);
+                    }
+                  }}
+                  onSaveToGallery={handleSaveToDevice}
+                  onPostToFeed={handlePostToFeed}
                   onShowToast={onShowToast}
                 />
               </div>

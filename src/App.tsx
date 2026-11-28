@@ -219,6 +219,7 @@ import {
   savePostCommentsForPost,
   getPostAudioMeta,
   getPostAllowDownload,
+  updatePostAllowDownload,
   getStoredActivityEvents,
   getActivityLastReadAt,
   setActivityLastReadAt,
@@ -2026,6 +2027,28 @@ export default function App() {
     [showToast]
   );
 
+  // Toggle "Allow Video Download & Sharing" on creator's own post in real-time
+  const handleToggleAllowDownload = useCallback(
+    async (postId: string, allowDownload: boolean) => {
+      const target = videosRef.current.find((v) => v.id === postId);
+      setVideos((prev) =>
+        prev.map((v) => (v.id === postId ? { ...v, allowDownload } : v))
+      );
+      await updatePostAllowDownload(
+        postId,
+        target?.videoUrl,
+        allowDownload,
+        target?.isSupabasePost
+      );
+      showToast(
+        allowDownload
+          ? 'Downloads & Sharing enabled for this post'
+          : 'Downloads, Screenshots & Screen Recording locked'
+      );
+    },
+    [showToast]
+  );
+
   // Stable UI modal & navigation callbacks for speed / React.memo effectiveness
   const handleOpenUpload = useCallback(() => setIsUploadOpen(true), []);
   const handleOpenTrends = useCallback(() => setIsTrendsOpen(true), []);
@@ -2629,7 +2652,7 @@ export default function App() {
   }
 
   return (
-    <div className="flex flex-col h-[100dvh] w-full max-w-full overflow-x-hidden bg-neutral-950 text-white overflow-hidden select-none">
+    <div className="jatt-app-shell flex flex-col h-[100dvh] w-full max-w-full overflow-x-hidden bg-neutral-950 text-white overflow-hidden select-none">
       {/* Top Bar with Registration, Login, Video Upload, Go Live & Admin Panel */}
       <TopBar
         currentUser={currentUser}
@@ -2683,7 +2706,7 @@ export default function App() {
       )}
 
       {/* Main Body with Sidebar + Stage */}
-      <div className="flex flex-1 min-h-0 pt-[calc(4.75rem+env(safe-area-inset-top))] lg:pt-13 overflow-hidden relative">
+      <div className="flex flex-1 min-h-0 pt-[calc(6.15rem+env(safe-area-inset-top))] lg:pt-13 overflow-hidden relative">
         {/* Desktop Navigation Sidebar */}
         <SidebarDesktop
           currentTab={currentTab}
@@ -3083,6 +3106,7 @@ export default function App() {
                             onViewTracked={handleViewTracked}
                             onDownloadTracked={handleDownloadTracked}
                             onDeletePost={handleDeletePost}
+                            onToggleAllowDownload={handleToggleAllowDownload}
                             onHashtagClick={handleHashtagClick}
                             onOpenCreatorProfile={handleOpenCreatorProfile}
                             onMessageCreator={openDirectMessagesWith}

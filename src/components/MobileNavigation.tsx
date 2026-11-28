@@ -51,6 +51,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { isMainAdminAccount } from '../data/mockUsers';
 import { sanitizeSearchQuery, validateSafeMediaFile } from '../utils/security';
 import { VideoThumbnail } from './VideoThumbnail';
+import { ThemeColorBar } from './ThemeColorBar';
 
 interface MobileNavigationProps {
   currentTab: FeedTab;
@@ -187,7 +188,7 @@ const MobileNavigationComponent: React.FC<MobileNavigationProps> = ({
   return (
     <>
       {/* Mobile Top Header (Notch/Status-bar safe + 100% viewport fit + Zero right-edge clipping) */}
-      <header className="lg:hidden fixed top-0 left-0 right-0 z-40 w-full max-w-full overflow-x-hidden bg-neutral-950/95 border-b border-neutral-800/80 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 px-1.5 min-[420px]:px-3 flex flex-col gap-1">
+      <header className="lg:hidden fixed top-0 left-0 right-0 z-40 w-full max-w-full overflow-x-clip bg-neutral-950/95 border-b border-neutral-800/80 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 px-1.5 min-[420px]:px-3 flex flex-col gap-1">
         {/* Top Row: Swappable Profile/Logout cluster & Brand Logo with compact utility strip */}
         {(() => {
           const isLeftHeaderProfile = feedControlsSide === 'left';
@@ -371,6 +372,9 @@ const MobileNavigationComponent: React.FC<MobileNavigationProps> = ({
           );
         })()}
 
+        {/* 8-Color Instant App Theme Switcher directly above the Live/For You/MOVIX bar */}
+        <ThemeColorBar variant="mobile" onThemeChanged={onShowToast} />
+
         {/* Lower Compact Tabs Row: LIVE / Following / For You / MOVIX / AI / Menu (100% visible on mobile without clipping Menu) */}
         <nav
           aria-label="Feed feeds"
@@ -463,7 +467,7 @@ const MobileNavigationComponent: React.FC<MobileNavigationProps> = ({
 
       {/* Mobile Expandable Top Creator ID & Name Search Bar */}
       {isMobileSearchOpen && (
-        <div className="lg:hidden fixed top-[calc(4.6rem+env(safe-area-inset-top))] left-0 right-0 z-40 bg-neutral-950/98 border-b border-neutral-800 p-3 shadow-2xl space-y-2.5 animate-in fade-in slide-in-from-top-2 duration-150">
+        <div className="lg:hidden fixed top-[calc(6.05rem+env(safe-area-inset-top))] left-0 right-0 z-40 bg-neutral-950/98 border-b border-neutral-800 p-3 shadow-2xl space-y-2.5 animate-in fade-in slide-in-from-top-2 duration-150">
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 text-cyan-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />

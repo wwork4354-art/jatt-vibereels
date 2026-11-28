@@ -17,6 +17,9 @@ import {
   Copy,
   Image as ImageIcon,
   RotateCcw,
+  Download,
+  Send,
+  Columns2,
 } from 'lucide-react';
 import {
   AnimationConfig,
@@ -27,6 +30,8 @@ import {
   DEFAULT_BG_REMOVAL_CONFIG,
   DEFAULT_CROP_CONFIG,
   EnhanceConfig,
+  EnhancePresetId,
+  ExportResolution,
   KeyframeMarker,
   SubtitleSegment,
   TickerConfig,
@@ -84,8 +89,8 @@ export interface StudioProToolPanelsProps {
   totalDuration: number;
   hasVideoInTimeline: boolean;
   hasAttachedMusic: boolean;
-  exportResolution: '1080p' | '4k';
-  onSetExportResolution: (res: '1080p' | '4k') => void;
+  exportResolution: ExportResolution;
+  onSetExportResolution: (res: ExportResolution) => void;
   // Captions
   captions: SubtitleSegment[];
   onSetCaptions: React.Dispatch<React.SetStateAction<SubtitleSegment[]>>;
@@ -120,11 +125,40 @@ export interface StudioProToolPanelsProps {
   onUpdateKeyframe: (id: string, patch: Partial<KeyframeMarker>) => void;
   onDeleteKeyframe: (id: string) => void;
   onScrubTo: (t: number) => void;
-  // Enhance
+  // Enhance 4K Pro
   enhanceConfig: EnhanceConfig;
   onSetEnhanceConfig: React.Dispatch<React.SetStateAction<EnhanceConfig>>;
+  onRunEnhance4K?: (targetRes?: ExportResolution) => void;
+  isEnhancingPreview?: boolean;
+  enhanceProgressPct?: number;
+  splitCompareEnabled?: boolean;
+  onToggleSplitCompare?: () => void;
+  onSaveToGallery?: () => void;
+  onPostToFeed?: () => void;
   onShowToast?: (msg: string) => void;
 }
+
+const ENHANCE_PRESETS: {
+  id: Exclude<EnhancePresetId, 'custom'>;
+  label: string;
+  patch: Omit<EnhanceConfig, 'enabled' | 'preset'>;
+}[] = [
+  {
+    id: 'natural_crisp',
+    label: 'Natural Crisp',
+    patch: { sharpness: 56, clarity: 32, denoise: 24, hdrBoost: 26, vibrance: 22, edgeRestore: 52 },
+  },
+  {
+    id: 'ultra_4k_hdr',
+    label: 'Ultra 4K HDR',
+    patch: { sharpness: 78, clarity: 54, denoise: 36, hdrBoost: 56, vibrance: 42, edgeRestore: 74 },
+  },
+  {
+    id: 'lowlight_denoise',
+    label: 'Night Denoise',
+    patch: { sharpness: 64, clarity: 42, denoise: 74, hdrBoost: 52, vibrance: 34, edgeRestore: 62 },
+  },
+];
 
 export const StudioProToolPanels: React.FC<StudioProToolPanelsProps> = ({
   activeTool,
@@ -162,6 +196,13 @@ export const StudioProToolPanels: React.FC<StudioProToolPanelsProps> = ({
   onScrubTo,
   enhanceConfig,
   onSetEnhanceConfig,
+  onRunEnhance4K,
+  isEnhancingPreview = false,
+  enhanceProgressPct = 0,
+  splitCompareEnabled = false,
+  onToggleSplitCompare,
+  onSaveToGallery,
+  onPostToFeed,
   onShowToast,
 }) => {
   const [isListeningMic, setIsListeningMic] = useState(false);
@@ -1289,61 +1330,146 @@ export const StudioProToolPanels: React.FC<StudioProToolPanelsProps> = ({
         </div>
       )}
 
-      {/* ENHANCE 4K / FULL HD CLARITY */}
+      {/* PRO 4K ULTRA-HD AI ENHANCER */}
       {activeTool === 'enhance' && (
-        <div className="space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h4 className="text-xs font-black text-white flex items-center gap-1.5">
-                <Zap className="w-3.5 h-3.5 text-cyan-400" />
-                <span>Enhance 4K / Full HD Quality</span>
-              </h4>
-              <p className="text-[10px] text-neutral-400">
-                Crisp edge sharpening, clarity boost &amp; 60fps export resolution
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                onSetEnhanceConfig((e) => ({ ...e, enabled: !e.enabled }))
-              }
-              className={`min-h-[36px] px-3.5 rounded-xl text-xs font-black cursor-pointer ${
-                enhanceConfig.enabled
-                  ? 'bg-cyan-400 text-black'
-                  : 'bg-neutral-900 border border-neutral-700 text-neutral-300'
-              }`}
-            >
-              {enhanceConfig.enabled ? 'Enhance: ON' : 'Enable Enhance'}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            {(
-              [
-                { id: '1080p', label: '1080p Full HD', sub: 'Fast 60fps Export' },
-                { id: '4k', label: '4K Ultra HD', sub: '2160p Master Quality' },
-              ] as const
-            ).map((r) => (
+        <div className="space-y-3">
+          {/* Header + One-Click Enhance CTA */}
+          <div className="bg-neutral-900/90 border border-cyan-500/35 rounded-2xl p-3 space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h4 className="text-xs font-black text-white flex items-center gap-1.5">
+                  <Zap className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                  <span className="truncate">Pro 4K Ultra-HD AI Enhancer</span>
+                </h4>
+                <p className="text-[10px] text-neutral-400 leading-snug mt-0.5">
+                  Multi-pass unsharp mask, bilateral denoise, HDR contrast &amp; edge restoration
+                </p>
+              </div>
               <button
-                key={r.id}
                 type="button"
-                onClick={() => onSetExportResolution(r.id)}
-                className={`p-3 rounded-xl border text-left space-y-0.5 cursor-pointer ${
-                  exportResolution === r.id
-                    ? 'bg-cyan-500/20 border-cyan-400 text-white'
-                    : 'bg-neutral-900 border-neutral-800 text-neutral-300'
+                onClick={() =>
+                  onSetEnhanceConfig((e) => ({ ...e, enabled: !e.enabled }))
+                }
+                className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-black shrink-0 cursor-pointer transition-colors ${
+                  enhanceConfig.enabled
+                    ? 'bg-cyan-400 text-black'
+                    : 'bg-neutral-800 border border-neutral-700 text-neutral-300 hover:text-white'
                 }`}
               >
-                <span className="text-xs font-black block">{r.label}</span>
-                <span className="text-[10px] text-neutral-400 block">{r.sub}</span>
+                {enhanceConfig.enabled ? 'Active' : 'Off'}
               </button>
-            ))}
+            </div>
+
+            <button
+              type="button"
+              disabled={isEnhancingPreview}
+              onClick={() =>
+                onRunEnhance4K
+                  ? onRunEnhance4K('4k')
+                  : onSetEnhanceConfig((e) => ({ ...e, enabled: true }))
+              }
+              className="w-full min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-cyan-400 via-sky-400 to-blue-500 hover:brightness-110 disabled:opacity-75 text-black text-xs font-black flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/20 cursor-pointer transition-all"
+            >
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span>
+                {isEnhancingPreview
+                  ? `Enhancing Frame Pipeline (${enhanceProgressPct}%)...`
+                  : enhanceConfig.enabled && exportResolution === '4k'
+                  ? 'Re-Enhance to 4K Ultra HD'
+                  : 'Enhance to 4K Ultra HD'}
+              </span>
+            </button>
+
+            {isEnhancingPreview && (
+              <div className="w-full h-1.5 rounded-full bg-neutral-800 overflow-hidden">
+                <div
+                  style={{ width: `${Math.max(8, enhanceProgressPct)}%` }}
+                  className="h-full bg-gradient-to-r from-cyan-400 to-blue-500 transition-all duration-100"
+                />
+              </div>
+            )}
           </div>
 
-          <div className="bg-neutral-900/80 border border-neutral-800 rounded-2xl p-3 space-y-3">
+          {/* Output Resolution Selector: 1080p Full HD, 2K QHD, 4K Ultra HD */}
+          <div className="space-y-1.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block">
+              Target Export Resolution
+            </span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: '1080p', label: '1080p HD', sub: '1920×1080' },
+                  { id: '2k', label: '2K QHD', sub: '2560×1440' },
+                  { id: '4k', label: '4K Ultra HD', sub: '3840×2160' },
+                ] as const
+              ).map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => onSetExportResolution(r.id)}
+                  className={`p-2 rounded-xl border text-left space-y-0.5 cursor-pointer transition-colors ${
+                    exportResolution === r.id
+                      ? 'bg-cyan-500/20 border-cyan-400 text-white'
+                      : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:border-neutral-700'
+                  }`}
+                >
+                  <span className="text-[11px] font-black block leading-tight">{r.label}</span>
+                  <span className="text-[9px] text-neutral-400 block tabular-nums">{r.sub}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Before / After Split-Screen + Preset Modes */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+              {ENHANCE_PRESETS.map((preset) => {
+                const isActive = enhanceConfig.enabled && enhanceConfig.preset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() =>
+                      onSetEnhanceConfig({
+                        enabled: true,
+                        preset: preset.id,
+                        ...preset.patch,
+                      })
+                    }
+                    className={`min-h-[30px] px-2.5 rounded-lg border text-[10px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                      isActive
+                        ? 'bg-cyan-400/20 border-cyan-400 text-cyan-200'
+                        : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:text-white'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {onToggleSplitCompare && (
+              <button
+                type="button"
+                onClick={onToggleSplitCompare}
+                className={`min-h-[30px] px-2.5 rounded-lg border text-[10px] font-black flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
+                  splitCompareEnabled && enhanceConfig.enabled
+                    ? 'bg-white text-black border-white'
+                    : 'bg-neutral-900 border-neutral-700 text-neutral-300 hover:text-white'
+                }`}
+                title="Drag divider on canvas to compare Original vs Enhanced"
+              >
+                <Columns2 className="w-3 h-3" />
+                <span>Before/After</span>
+              </button>
+            )}
+          </div>
+
+          {/* Crystal-Clear Enhancement Sliders */}
+          <div className="bg-neutral-900/80 border border-neutral-800 rounded-2xl p-3 space-y-2.5">
             <div className="space-y-1">
               <div className="flex justify-between text-[11px]">
-                <span className="text-neutral-300 font-semibold">HD Edge Sharpening</span>
+                <span className="text-neutral-300 font-semibold">Multi-Pass Sharpening</span>
                 <span className="text-cyan-300 font-bold tabular-nums">{enhanceConfig.sharpness}%</span>
               </div>
               <input
@@ -1355,6 +1481,7 @@ export const StudioProToolPanels: React.FC<StudioProToolPanelsProps> = ({
                   onSetEnhanceConfig((c) => ({
                     ...c,
                     enabled: true,
+                    preset: 'custom',
                     sharpness: Number(e.target.value),
                   }))
                 }
@@ -1364,25 +1491,120 @@ export const StudioProToolPanels: React.FC<StudioProToolPanelsProps> = ({
 
             <div className="space-y-1">
               <div className="flex justify-between text-[11px]">
-                <span className="text-neutral-300 font-semibold">Clarity &amp; Contrast Boost</span>
-                <span className="text-pink-300 font-bold tabular-nums">{enhanceConfig.clarity}%</span>
+                <span className="text-neutral-300 font-semibold">Noise &amp; Grain Reduction</span>
+                <span className="text-emerald-300 font-bold tabular-nums">{enhanceConfig.denoise}%</span>
               </div>
               <input
                 type="range"
                 min={0}
                 max={100}
-                value={enhanceConfig.clarity}
+                value={enhanceConfig.denoise}
                 onChange={(e) =>
                   onSetEnhanceConfig((c) => ({
                     ...c,
                     enabled: true,
-                    clarity: Number(e.target.value),
+                    preset: 'custom',
+                    denoise: Number(e.target.value),
+                  }))
+                }
+                className="w-full accent-emerald-400 cursor-pointer"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex justify-between text-[11px]">
+                <span className="text-neutral-300 font-semibold">HDR Contrast &amp; Clarity</span>
+                <span className="text-amber-300 font-bold tabular-nums">{enhanceConfig.hdrBoost}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={enhanceConfig.hdrBoost}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  onSetEnhanceConfig((c) => ({
+                    ...c,
+                    enabled: true,
+                    preset: 'custom',
+                    hdrBoost: val,
+                    clarity: val,
+                  }));
+                }}
+                className="w-full accent-amber-400 cursor-pointer"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex justify-between text-[11px]">
+                <span className="text-neutral-300 font-semibold">Color Vibrance</span>
+                <span className="text-pink-300 font-bold tabular-nums">{enhanceConfig.vibrance}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={enhanceConfig.vibrance}
+                onChange={(e) =>
+                  onSetEnhanceConfig((c) => ({
+                    ...c,
+                    enabled: true,
+                    preset: 'custom',
+                    vibrance: Number(e.target.value),
                   }))
                 }
                 className="w-full accent-pink-500 cursor-pointer"
               />
             </div>
+
+            <div className="space-y-1">
+              <div className="flex justify-between text-[11px]">
+                <span className="text-neutral-300 font-semibold">Edge Clarity Restoration</span>
+                <span className="text-sky-300 font-bold tabular-nums">{enhanceConfig.edgeRestore}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={enhanceConfig.edgeRestore}
+                onChange={(e) =>
+                  onSetEnhanceConfig((c) => ({
+                    ...c,
+                    enabled: true,
+                    preset: 'custom',
+                    edgeRestore: Number(e.target.value),
+                  }))
+                }
+                className="w-full accent-sky-400 cursor-pointer"
+              />
+            </div>
           </div>
+
+          {/* Direct Gallery Save & Feed Post Actions */}
+          {(onSaveToGallery || onPostToFeed) && (
+            <div className="grid grid-cols-2 gap-2">
+              {onSaveToGallery && (
+                <button
+                  type="button"
+                  onClick={onSaveToGallery}
+                  className="min-h-[38px] px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-cyan-500/50 text-cyan-300 text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Save {exportResolution.toUpperCase()}</span>
+                </button>
+              )}
+              {onPostToFeed && (
+                <button
+                  type="button"
+                  onClick={onPostToFeed}
+                  className="min-h-[38px] px-3 rounded-xl bg-gradient-to-r from-pink-600 to-rose-500 hover:brightness-110 text-white text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Post {exportResolution.toUpperCase()}</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </>
