@@ -155,6 +155,9 @@ const PhotoVideoEditorModal = lazy(() =>
 const AIGeneratorModal = lazy(() =>
   import('./components/AIGeneratorModal').then((m) => ({ default: m.AIGeneratorModal }))
 );
+const LudoGameView = lazy(() =>
+  import('./components/LudoGameView').then((m) => ({ default: m.LudoGameView }))
+);
 
 const LazyTabFallback = () => (
   <div className="w-full h-full bg-neutral-950 p-4 sm:p-6 flex flex-col gap-4 overflow-hidden">
@@ -395,6 +398,7 @@ function filterFeedVideos(
     tab === 'live' ||
     tab === 'downloads' ||
     tab === 'templates' ||
+    tab === 'games' ||
     tab === 'profile' ||
     tab === 'activity' ||
     tab === 'channel'
@@ -1356,6 +1360,7 @@ export default function App() {
       currentTab === 'live' ||
       currentTab === 'downloads' ||
       currentTab === 'templates' ||
+      currentTab === 'games' ||
       currentTab === 'profile' ||
       currentTab === 'activity' ||
       currentTab === 'channel'
@@ -2821,6 +2826,14 @@ export default function App() {
                 creatorProfile={creatorProfile}
                 onPostSuccess={handleUploadSuccess}
                 onPostSynced={handleUploadCloudSynced}
+                onBackToFeed={handleBackToFeed}
+                onShowToast={showToast}
+              />
+            </Suspense>
+          ) : currentTab === 'games' ? (
+            /* BUILT-IN LUDO PRO BOARD GAME */
+            <Suspense fallback={<LazyTabFallback />}>
+              <LudoGameView
                 onBackToFeed={handleBackToFeed}
                 onShowToast={showToast}
               />

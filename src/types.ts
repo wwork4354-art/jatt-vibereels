@@ -157,6 +157,7 @@ export type FeedTab =
   | 'live'
   | 'downloads'
   | 'templates'
+  | 'games'
   | 'profile'
   | 'activity'
   | 'channel';

@@ -142,79 +142,79 @@ html.ram-saver-mode [class*="shadow-"] {
 }
 
 /* ========================================================================= */
-/* 8-COLOR CUSTOM APP THEME ENGINE (Instant GPU/CSS Variable Switch — 0ms)   */
+/* 8-COLOR BOLD + FULL-SPECTRUM APP THEME ENGINE (Instant CSS Var Switch)     */
 /* ========================================================================= */
 :root,
 html[data-app-theme="black"] {
-  --jatt-bg: #0a0a0a;
-  --jatt-surface: #171717;
-  --jatt-border: #262626;
+  --jatt-bg: #000000;
+  --jatt-surface: #121216;
+  --jatt-border: #26262e;
   --jatt-text: #ffffff;
   --jatt-muted: #a3a3a3;
   --jatt-accent: #ec4899;
 }
 
 html[data-app-theme="green"] {
-  --jatt-bg: #031912;
-  --jatt-surface: #072d21;
-  --jatt-border: #0f4c38;
-  --jatt-text: #ecfdf5;
-  --jatt-muted: #6ee7b7;
-  --jatt-accent: #10b981;
+  --jatt-bg: #04391C;
+  --jatt-surface: #075028;
+  --jatt-border: #0F7A3F;
+  --jatt-text: #FFFFFF;
+  --jatt-muted: #A7F3D0;
+  --jatt-accent: #00E676;
 }
 
 html[data-app-theme="yellow"] {
-  --jatt-bg: #1c1603;
-  --jatt-surface: #2d2305;
-  --jatt-border: #524009;
-  --jatt-text: #fefce8;
-  --jatt-muted: #fde047;
-  --jatt-accent: #eab308;
+  --jatt-bg: #FFEA00;
+  --jatt-surface: #FFD600;
+  --jatt-border: #3D2C00;
+  --jatt-text: #000000;
+  --jatt-muted: #3D2C00;
+  --jatt-accent: #3D2C00;
 }
 
 html[data-app-theme="blue"] {
-  --jatt-bg: #050f26;
-  --jatt-surface: #0c1d44;
-  --jatt-border: #1d3a7a;
-  --jatt-text: #eff6ff;
-  --jatt-muted: #93c5fd;
-  --jatt-accent: #3b82f6;
+  --jatt-bg: #04153B;
+  --jatt-surface: #092561;
+  --jatt-border: #17439E;
+  --jatt-text: #FFFFFF;
+  --jatt-muted: #BFDBFE;
+  --jatt-accent: #0055FF;
 }
 
 html[data-app-theme="white"] {
-  --jatt-bg: #f8fafc;
-  --jatt-surface: #ffffff;
-  --jatt-border: #cbd5e1;
-  --jatt-text: #0f172a;
-  --jatt-muted: #475569;
-  --jatt-accent: #db2777;
+  --jatt-bg: #FFFFFF;
+  --jatt-surface: #F1F5F9;
+  --jatt-border: #CBD5E1;
+  --jatt-text: #000000;
+  --jatt-muted: #334155;
+  --jatt-accent: #DB2777;
 }
 
 html[data-app-theme="red"] {
-  --jatt-bg: #1f060a;
-  --jatt-surface: #360b12;
-  --jatt-border: #631623;
-  --jatt-text: #fff1f2;
-  --jatt-muted: #fda4af;
-  --jatt-accent: #f43f5e;
+  --jatt-bg: #3B0408;
+  --jatt-surface: #59080E;
+  --jatt-border: #8F111B;
+  --jatt-text: #FFFFFF;
+  --jatt-muted: #FECDD3;
+  --jatt-accent: #E50914;
 }
 
 html[data-app-theme="sky"] {
-  --jatt-bg: #041826;
-  --jatt-surface: #092b42;
-  --jatt-border: #124a6e;
-  --jatt-text: #f0f9ff;
-  --jatt-muted: #7dd3fc;
-  --jatt-accent: #0ea5e9;
+  --jatt-bg: #032B43;
+  --jatt-surface: #064166;
+  --jatt-border: #0B659C;
+  --jatt-text: #FFFFFF;
+  --jatt-muted: #BAE6FD;
+  --jatt-accent: #00B0FF;
 }
 
 html[data-app-theme="purple"] {
-  --jatt-bg: #160728;
-  --jatt-surface: #280d47;
-  --jatt-border: #4b1d82;
-  --jatt-text: #faf5ff;
-  --jatt-muted: #d8b4fe;
-  --jatt-accent: #a855f7;
+  --jatt-bg: #24043B;
+  --jatt-surface: #39085E;
+  --jatt-border: #60119C;
+  --jatt-text: #FFFFFF;
+  --jatt-muted: #E9D5FF;
+  --jatt-accent: #9D00FF;
 }
 
 html[data-app-theme]:not([data-app-theme="black"]) body {
@@ -256,33 +256,33 @@ html[data-app-theme]:not([data-app-theme="black"]) .jatt-app-shell :not([data-re
   border-color: var(--jatt-border) !important;
 }
 
-html[data-app-theme="white"] .jatt-app-shell header .text-white,
-html[data-app-theme="white"] .jatt-app-shell aside .text-white,
-html[data-app-theme="white"] .jatt-app-shell nav .text-white,
-html[data-app-theme="white"] .jatt-app-shell header .text-neutral-200,
-html[data-app-theme="white"] .jatt-app-shell header .text-neutral-300,
-html[data-app-theme="white"] .jatt-app-shell aside .text-neutral-200,
-html[data-app-theme="white"] .jatt-app-shell aside .text-neutral-300 {
-  color: #0f172a !important;
+html[data-app-theme-light="true"] .jatt-app-shell header .text-white,
+html[data-app-theme-light="true"] .jatt-app-shell aside .text-white,
+html[data-app-theme-light="true"] .jatt-app-shell nav .text-white,
+html[data-app-theme-light="true"] .jatt-app-shell header .text-neutral-200,
+html[data-app-theme-light="true"] .jatt-app-shell header .text-neutral-300,
+html[data-app-theme-light="true"] .jatt-app-shell aside .text-neutral-200,
+html[data-app-theme-light="true"] .jatt-app-shell aside .text-neutral-300 {
+  color: #09090b !important;
 }
 
-html[data-app-theme="white"] .jatt-app-shell header .text-neutral-400,
-html[data-app-theme="white"] .jatt-app-shell aside .text-neutral-400,
-html[data-app-theme="white"] .jatt-app-shell nav .text-neutral-400 {
-  color: #475569 !important;
+html[data-app-theme-light="true"] .jatt-app-shell header .text-neutral-400,
+html[data-app-theme-light="true"] .jatt-app-shell aside .text-neutral-400,
+html[data-app-theme-light="true"] .jatt-app-shell nav .text-neutral-400 {
+  color: #27272a !important;
 }
 
-html[data-app-theme="white"] .jatt-app-shell header input {
-  color: #0f172a !important;
+html[data-app-theme-light="true"] .jatt-app-shell header input {
+  color: #09090b !important;
 }
 
-html[data-app-theme="white"] .jatt-app-shell header button.bg-red-600,
-html[data-app-theme="white"] .jatt-app-shell header button.bg-pink-600,
-html[data-app-theme="white"] .jatt-app-shell header button.bg-gradient-to-r.from-pink-600 {
+html[data-app-theme-light="true"] .jatt-app-shell header button.bg-red-600,
+html[data-app-theme-light="true"] .jatt-app-shell header button.bg-pink-600,
+html[data-app-theme-light="true"] .jatt-app-shell header button.bg-gradient-to-r.from-pink-600 {
   color: #ffffff !important;
 }
 
-html[data-app-theme="white"] .jatt-app-shell header button.bg-gradient-to-r.from-pink-600 * {
+html[data-app-theme-light="true"] .jatt-app-shell header button.bg-gradient-to-r.from-pink-600 * {
   color: #ffffff !important;
 }
 

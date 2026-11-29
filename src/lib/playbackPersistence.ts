@@ -21,6 +21,7 @@ const VALID_TABS: ReadonlySet<FeedTab> = new Set<FeedTab>([
   'live',
   'downloads',
   'templates',
+  'games',
   'profile',
   'activity',
   'channel',

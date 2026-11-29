@@ -27,6 +27,7 @@ import {
   Menu,
   ArrowLeftRight,
   MessageCircle,
+  Gamepad2,
 } from 'lucide-react';
 import { useRamSaverMode } from '../lib/ramSaverMode';
 import {
@@ -380,11 +381,11 @@ const MobileNavigationComponent: React.FC<MobileNavigationProps> = ({
           aria-label="Feed feeds"
           className="w-full max-w-full overflow-x-auto no-scrollbar pt-0.5 pb-0.5"
         >
-          <div className="flex items-center justify-between min-[420px]:justify-center gap-0.5 min-[375px]:gap-1 min-[420px]:gap-2 sm:gap-3 w-full min-w-max mx-auto px-0.5">
+          <div className="flex items-center justify-between min-[420px]:justify-center gap-0.5 min-[375px]:gap-1 min-[420px]:gap-1.5 sm:gap-2.5 w-full min-w-max mx-auto px-0.5">
             <button
               type="button"
               onClick={onOpenLive}
-              className={`flex items-center gap-0.5 min-[400px]:gap-1 px-1.5 min-[400px]:px-2 py-0.5 rounded-full text-[9px] min-[390px]:text-[10px] font-black whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+              className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] min-[390px]:text-[10px] font-black whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                 currentTab === 'live'
                   ? 'bg-red-600 text-white shadow-sm shadow-red-600/35 border border-red-400'
                   : 'bg-red-600/20 border border-red-500/40 text-red-400'
@@ -399,7 +400,7 @@ const MobileNavigationComponent: React.FC<MobileNavigationProps> = ({
             <button
               type="button"
               onClick={() => onSelectTab('following')}
-              className={`px-1.5 min-[400px]:px-2 py-0.5 rounded-full text-[9.5px] min-[390px]:text-[10.5px] font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+              className={`px-1 min-[390px]:px-1.5 py-0.5 rounded-full text-[9px] min-[390px]:text-[10px] font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                 currentTab === 'following'
                   ? 'bg-white/15 text-white border border-white/30'
                   : 'text-neutral-400 hover:text-white border border-transparent'
@@ -411,7 +412,7 @@ const MobileNavigationComponent: React.FC<MobileNavigationProps> = ({
             <button
               type="button"
               onClick={() => onSelectTab('foryou')}
-              className={`px-1.5 min-[400px]:px-2 py-0.5 rounded-full text-[9.5px] min-[390px]:text-[10.5px] font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+              className={`px-1 min-[390px]:px-1.5 py-0.5 rounded-full text-[9px] min-[390px]:text-[10px] font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                 currentTab === 'foryou'
                   ? 'bg-white/15 text-white border border-white/30'
                   : 'text-neutral-400 hover:text-white border border-transparent'
@@ -423,7 +424,7 @@ const MobileNavigationComponent: React.FC<MobileNavigationProps> = ({
             <button
               type="button"
               onClick={() => onSelectTab('downloads')}
-              className={`flex items-center gap-0.5 min-[400px]:gap-1 px-1.5 min-[400px]:px-2 py-0.5 rounded-full text-[9px] min-[390px]:text-[10px] font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+              className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] min-[390px]:text-[10px] font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                 currentTab === 'downloads'
                   ? 'bg-gradient-to-r from-pink-600 via-purple-600 to-cyan-600 text-white shadow-sm border border-cyan-400'
                   : 'bg-cyan-600/15 border border-cyan-500/30 text-cyan-300'
@@ -438,7 +439,7 @@ const MobileNavigationComponent: React.FC<MobileNavigationProps> = ({
               <button
                 type="button"
                 onClick={onOpenAIStudio}
-                className="flex items-center gap-0.5 min-[400px]:gap-1 px-1.5 min-[400px]:px-2 py-0.5 rounded-full text-[9px] min-[390px]:text-[10px] font-black whitespace-nowrap shrink-0 transition-all cursor-pointer bg-gradient-to-r from-cyan-500/20 to-pink-500/20 border border-cyan-400/45 text-cyan-200 hover:text-white"
+                className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] min-[390px]:text-[10px] font-black whitespace-nowrap shrink-0 transition-all cursor-pointer bg-gradient-to-r from-cyan-500/20 to-pink-500/20 border border-cyan-400/45 text-cyan-200 hover:text-white"
                 title="Open AI Image & Video Studio"
               >
                 <Sparkles className="w-2.5 h-2.5 text-cyan-300 shrink-0" />
@@ -448,11 +449,25 @@ const MobileNavigationComponent: React.FC<MobileNavigationProps> = ({
 
             <button
               type="button"
+              onClick={() => onSelectTab('games')}
+              className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] min-[390px]:text-[10px] font-black whitespace-nowrap shrink-0 transition-all cursor-pointer border ${
+                currentTab === 'games'
+                  ? 'bg-amber-400 text-black border-amber-300 shadow-sm'
+                  : 'bg-amber-500/15 border-amber-500/35 text-amber-300 hover:text-white'
+              }`}
+              title="Play Ludo Pro"
+            >
+              <Gamepad2 className="w-2.5 h-2.5 shrink-0" />
+              <span>Ludo</span>
+            </button>
+
+            <button
+              type="button"
               onClick={onToggleBottomNav}
               aria-expanded={isBottomNavOpen}
               aria-label={isBottomNavOpen ? 'Hide bottom navigation menu' : 'Show bottom navigation menu'}
               title={isBottomNavOpen ? 'Hide Navigation Bar' : 'Open Bottom Menu'}
-              className={`flex items-center gap-0.5 min-[400px]:gap-1 px-1.5 min-[400px]:px-2 py-0.5 rounded-full text-[9px] min-[390px]:text-[10px] font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer border ${
+              className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] min-[390px]:text-[10px] font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer border ${
                 isBottomNavOpen
                   ? 'bg-pink-600 border-pink-400 text-white shadow-sm shadow-pink-600/30'
                   : 'bg-neutral-900 border-neutral-700/80 text-neutral-200 hover:text-white'

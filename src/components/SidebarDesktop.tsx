@@ -21,6 +21,7 @@ import {
   Sliders,
   Sparkles,
   MessageCircle,
+  Gamepad2,
 } from 'lucide-react';
 import { FeedTab, UserAccount } from '../types';
 import { BRAND_LOGO_SRC } from './TopBar';
@@ -81,7 +82,7 @@ const SidebarDesktopComponent: React.FC<SidebarDesktopProps> = ({
   const brandParts = getBrandNameParts(BRAND_CONFIG.appName);
   const activeLogoSrc = useBrandLogo();
   return (
-    <aside className="hidden lg:flex flex-col justify-between w-64 h-screen border-r border-neutral-800 bg-neutral-950 px-5 py-6 shrink-0 z-30 select-none">
+    <aside className="hidden lg:flex flex-col justify-between w-64 h-screen overflow-y-auto no-scrollbar border-r border-neutral-800 bg-neutral-950 px-5 py-6 shrink-0 z-30 select-none">
       <div className="space-y-6">
         {/* Brand Logo */}
         <div className="flex items-center gap-3 px-1">
@@ -240,6 +241,25 @@ const SidebarDesktopComponent: React.FC<SidebarDesktopProps> = ({
             </div>
             <span className="text-[10px] uppercase font-black tracking-wider bg-pink-500/20 text-pink-300 px-2 py-0.5 rounded-full border border-pink-500/35">
               Studio
+            </span>
+          </button>
+
+          {/* Built-in Ludo Game Tab */}
+          <button
+            type="button"
+            onClick={() => onSelectTab('games')}
+            className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl font-bold text-sm transition-all shadow-xs group cursor-pointer ${
+              currentTab === 'games'
+                ? 'bg-amber-500/25 text-amber-300 border border-amber-400 shadow-md'
+                : 'text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25'
+            }`}
+          >
+            <div className="flex items-center gap-3.5">
+              <Gamepad2 className="w-5 h-5 shrink-0 text-amber-400 group-hover:scale-110 transition-transform" />
+              <span>Games</span>
+            </div>
+            <span className="text-[10px] uppercase font-black tracking-wider bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/35">
+              Ludo
             </span>
           </button>
 
