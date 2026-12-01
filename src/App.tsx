@@ -89,7 +89,7 @@ import {
   removeFriendInSocialGraph,
   toggleFollowInSocialGraph,
 } from './lib/socialGraph';
-import { getIsRamSaverMode, useRamSaverMode } from './lib/ramSaverMode';
+import { useRamSaverMode } from './lib/ramSaverMode';
 import {
   getRegisteredCloudUrl,
   pruneOrphanedBlobs,
@@ -182,8 +182,8 @@ const LazyTabFallback = () => (
 );
 
 const LazyModalFallback = () => (
-  <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-    <div className="w-full max-w-lg rounded-3xl bg-neutral-950 border border-neutral-800 p-5 space-y-4 animate-pulse shadow-2xl">
+  <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4 [transform:translate3d(0,0,0)]">
+    <div className="w-full max-w-lg rounded-3xl bg-neutral-950 border border-neutral-800 p-5 space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-neutral-900" />
@@ -440,7 +440,10 @@ export default function App() {
 
   useEffect(() => {
     if (!BRAND_CONFIG.enableRentalLock) return;
-    void refreshRemoteLicense();
+    // Defer remote license network fetch by 2s after first paint so feed loads instantaneously
+    const bootDelayTimer = window.setTimeout(() => {
+      void refreshRemoteLicense();
+    }, 2000);
     const interval = window.setInterval(() => {
       void refreshRemoteLicense();
     }, 60_000);
@@ -452,6 +455,7 @@ export default function App() {
     window.addEventListener('focus', handleVisibilityOrFocus);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
     return () => {
+      window.clearTimeout(bootDelayTimer);
       window.clearInterval(interval);
       window.removeEventListener('focus', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
@@ -664,9 +668,11 @@ export default function App() {
     }
   }, [mergeUsersList]);
 
-  // Listen for real-time cross-tab registrations & update online user heartbeat
+  // Listen for real-time cross-tab registrations & defer cloud user sync by 2s after first paint
   useEffect(() => {
-    refreshLiveUsers();
+    const bootDelayTimer = window.setTimeout(() => {
+      refreshLiveUsers();
+    }, 2000);
 
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === STORAGE_USERS_KEY) {
@@ -722,6 +728,7 @@ export default function App() {
     }, 20_000);
 
     return () => {
+      window.clearTimeout(bootDelayTimer);
       window.removeEventListener('storage', handleStorageChange);
       bc?.close();
       window.clearInterval(heartbeatTimer);
@@ -835,155 +842,133 @@ export default function App() {
     };
 
     void hydrateFromOfflineDB();
-    if (isOnline) {
-      void loadCloudData();
-    }
 
-    // Idle-preload core interactive tabs (MOVIX, Live, Pro Camera) cleanly; defer secondary modals on 3GB RAM devices
-    const preloadChunks = () => {
-      void import('./components/DownloadHub');
-      void import('./components/LiveStreamMainView');
-      void import('./components/ProCameraModal');
-      if (getIsRamSaverMode()) return;
-      void import('./components/CreatorProfileView');
-      void import('./components/TrendsDashboard');
-      void import('./components/CreatorActivityView');
-      void import('./components/CreatorDirectoryModal');
-      void import('./components/PublicCreatorProfileView');
-      void import('./components/DirectSnapsModal');
-      void import('./components/TemplatesStudioView');
-    };
-    const idleWin = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    const usingIdleCallback = typeof idleWin.requestIdleCallback === 'function';
-    const idleId = usingIdleCallback
-      ? idleWin.requestIdleCallback!(preloadChunks, { timeout: 1400 })
-      : window.setTimeout(preloadChunks, 300);
+    // Delay non-critical background cloud sync & realtime subscriptions by 2000ms after first paint
+    // Heavy tabs (Ludo Pro, MOVIX, AI Studio, World Color Picker) are strictly lazy-loaded ONLY when clicked
+    let activeChannel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
+    const backgroundBootTimer = window.setTimeout(() => {
+      if (isCancelled) return;
+      if (isOnline) {
+        void loadCloudData();
+      }
+      if (!supabase || !isSupabaseConfigured) return;
 
-    if (!supabase || !isSupabaseConfigured) {
-      return () => {
-        isCancelled = true;
-      };
-    }
-
-    const client = supabase;
-    const channel = client
-      .channel('global-posts-feed')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'posts' },
-        (payload) => {
-          if (payload.eventType === 'INSERT' && payload.new) {
-            const row = payload.new as SupabasePostRow;
-            if (!row?.media_url) return;
-            const likedIds = getStoredLikedPostIds();
-            const savedIds = getStoredSavedPostIds();
-            const followedUsernames = getStoredFollowedUsernames();
-            const mapped = mapSupabaseRowToVideoPost(
-              row,
-              likedIds,
-              creatorProfile.id,
-              savedIds,
-              followedUsernames,
-              creatorProfile.username
-            );
-            setVideos((prev) => {
-              if (prev.some((v) => v.id === mapped.id)) return prev;
-              return [mapped, ...prev];
-            });
-          } else if (payload.eventType === 'UPDATE' && payload.new) {
-            const row = payload.new as SupabasePostRow;
-            const rowId = String(row.id);
+      const client = supabase;
+      activeChannel = client
+        .channel('global-posts-feed')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'posts' },
+          (payload) => {
+            if (payload.eventType === 'INSERT' && payload.new) {
+              const row = payload.new as SupabasePostRow;
+              if (!row?.media_url) return;
+              const likedIds = getStoredLikedPostIds();
+              const savedIds = getStoredSavedPostIds();
+              const followedUsernames = getStoredFollowedUsernames();
+              const mapped = mapSupabaseRowToVideoPost(
+                row,
+                likedIds,
+                creatorProfile.id,
+                savedIds,
+                followedUsernames,
+                creatorProfile.username
+              );
+              setVideos((prev) => {
+                if (prev.some((v) => v.id === mapped.id)) return prev;
+                return [mapped, ...prev];
+              });
+            } else if (payload.eventType === 'UPDATE' && payload.new) {
+              const row = payload.new as SupabasePostRow;
+              const rowId = String(row.id);
+              setVideos((prev) =>
+                prev.map((v) =>
+                  v.id === rowId
+                    ? {
+                        ...v,
+                        description: row.caption || v.description,
+                        stats: {
+                          ...v.stats,
+                          views:
+                            typeof row.views_count === 'number'
+                              ? Math.max(v.stats.views, row.views_count)
+                              : v.stats.views,
+                          likes:
+                            typeof row.likes_count === 'number'
+                              ? Math.max(0, row.likes_count)
+                              : v.stats.likes,
+                          comments:
+                            typeof row.comments_count === 'number'
+                              ? Math.max(v.stats.comments, row.comments_count)
+                              : v.stats.comments,
+                          saves:
+                            typeof row.saves_count === 'number'
+                              ? Math.max(0, row.saves_count)
+                              : v.stats.saves,
+                          downloads:
+                            typeof row.downloads_count === 'number'
+                              ? Math.max(v.stats.downloads, row.downloads_count)
+                              : v.stats.downloads,
+                        },
+                      }
+                    : v
+                )
+              );
+            }
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'post_comments' },
+          (payload) => {
+            if (!payload.new) return;
+            const row = payload.new as SupabaseCommentRow;
+            const postId = String(row.post_id);
+            const mappedComment = mapSupabaseCommentRow(row);
             setVideos((prev) =>
-              prev.map((v) =>
-                v.id === rowId
-                  ? {
-                      ...v,
-                      description: row.caption || v.description,
-                      stats: {
-                        ...v.stats,
-                        views:
-                          typeof row.views_count === 'number'
-                            ? Math.max(v.stats.views, row.views_count)
-                            : v.stats.views,
-                        likes:
-                          typeof row.likes_count === 'number'
-                            ? Math.max(0, row.likes_count)
-                            : v.stats.likes,
-                        comments:
-                          typeof row.comments_count === 'number'
-                            ? Math.max(v.stats.comments, row.comments_count)
-                            : v.stats.comments,
-                        saves:
-                          typeof row.saves_count === 'number'
-                            ? Math.max(0, row.saves_count)
-                            : v.stats.saves,
-                        downloads:
-                          typeof row.downloads_count === 'number'
-                            ? Math.max(v.stats.downloads, row.downloads_count)
-                            : v.stats.downloads,
-                      },
-                    }
-                  : v
-              )
+              prev.map((v) => {
+                if (v.id !== postId) return v;
+                if (v.commentsList.some((c) => c.id === mappedComment.id)) return v;
+                const nextList = [mappedComment, ...v.commentsList];
+                savePostCommentsForPost(postId, nextList);
+                return {
+                  ...v,
+                  commentsList: nextList,
+                  stats: { ...v.stats, comments: Math.max(v.stats.comments + 1, nextList.length) },
+                };
+              })
             );
           }
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'post_comments' },
-        (payload) => {
-          if (!payload.new) return;
-          const row = payload.new as SupabaseCommentRow;
-          const postId = String(row.post_id);
-          const mappedComment = mapSupabaseCommentRow(row);
-          setVideos((prev) =>
-            prev.map((v) => {
-              if (v.id !== postId) return v;
-              if (v.commentsList.some((c) => c.id === mappedComment.id)) return v;
-              const nextList = [mappedComment, ...v.commentsList];
-              savePostCommentsForPost(postId, nextList);
-              return {
-                ...v,
-                commentsList: nextList,
-                stats: { ...v.stats, comments: Math.max(v.stats.comments + 1, nextList.length) },
-              };
-            })
-          );
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'post_interactions' },
-        (payload) => {
-          if (!payload.new) return;
-          const row = payload.new as SupabaseInteractionRow;
-          const mappedEvent = mapSupabaseInteractionRow(row);
-          setActivityEvents((prev) => {
-            if (prev.some((ev) => ev.id === mappedEvent.id)) return prev;
-            return [mappedEvent, ...prev].slice(0, 200);
-          });
-        }
-      )
-      .subscribe();
+        )
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'post_interactions' },
+          (payload) => {
+            if (!payload.new) return;
+            const row = payload.new as SupabaseInteractionRow;
+            const mappedEvent = mapSupabaseInteractionRow(row);
+            setActivityEvents((prev) => {
+              if (prev.some((ev) => ev.id === mappedEvent.id)) return prev;
+              return [mappedEvent, ...prev].slice(0, 200);
+            });
+          }
+        )
+        .subscribe();
+    }, 2000);
 
     return () => {
       isCancelled = true;
-      if (typeof idleWin.cancelIdleCallback === 'function') {
-        idleWin.cancelIdleCallback(idleId);
-      } else {
-        window.clearTimeout(idleId);
+      window.clearTimeout(backgroundBootTimer);
+      if (activeChannel && supabase) {
+        supabase.removeChannel(activeChannel);
       }
-      client.removeChannel(channel);
     };
   }, [creatorProfile.id, creatorProfile.username, isOnline]);
 
-  // Load & sync 24-hour Live Stories + Direct Snaps + Direct Send friend recipients
+  // Load & sync 24-hour Live Stories + Direct Snaps + Direct Send friend recipients (deferred 2s after first paint)
   useEffect(() => {
     let cancelled = false;
+    let unsubscribeRealtime: (() => void) | null = null;
 
     const loadSnapsAndStories = async () => {
       const [stories, snaps, recipients] = await Promise.all([
@@ -997,48 +982,51 @@ export default function App() {
       setDirectRecipients(recipients);
     };
 
-    void loadSnapsAndStories();
+    const bootDelayTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      void loadSnapsAndStories();
 
-    const unsubscribeRealtime = subscribeToLiveSnapsRealtime({
-      onNewStory: (story) => {
-        setLiveStories((prev) => [story, ...prev.filter((s) => s.id !== story.id)]);
-      },
-      onNewDirectSnap: (snap) => {
-        setDirectSnaps((prev) => [snap, ...prev.filter((m) => m.id !== snap.id)]);
-        const ownClean = normalizeCreatorUsername(creatorProfile.username);
-        const senderClean = normalizeCreatorUsername(snap.senderUsername);
-        const isFromMe =
-          snap.senderId === creatorProfile.id || (Boolean(ownClean) && senderClean === ownClean);
-        if (
-          !isFromMe &&
-          (snap.recipientId === creatorProfile.id ||
-            (ownClean && normalizeCreatorUsername(snap.recipientUsername) === ownClean))
-        ) {
-          showToast(
-            snap.textMessage && !snap.mediaUrl
-              ? `New message from @${snap.senderUsername}`
-              : `New Live Snap from @${snap.senderUsername}!`
+      unsubscribeRealtime = subscribeToLiveSnapsRealtime({
+        onNewStory: (story) => {
+          setLiveStories((prev) => [story, ...prev.filter((s) => s.id !== story.id)]);
+        },
+        onNewDirectSnap: (snap) => {
+          setDirectSnaps((prev) => [snap, ...prev.filter((m) => m.id !== snap.id)]);
+          const ownClean = normalizeCreatorUsername(creatorProfile.username);
+          const senderClean = normalizeCreatorUsername(snap.senderUsername);
+          const isFromMe =
+            snap.senderId === creatorProfile.id || (Boolean(ownClean) && senderClean === ownClean);
+          if (
+            !isFromMe &&
+            (snap.recipientId === creatorProfile.id ||
+              (ownClean && normalizeCreatorUsername(snap.recipientUsername) === ownClean))
+          ) {
+            showToast(
+              snap.textMessage && !snap.mediaUrl
+                ? `New message from @${snap.senderUsername}`
+                : `New Live Snap from @${snap.senderUsername}!`
+            );
+          }
+        },
+        onMessagesSeen: (messageIds) => {
+          const idSet = new Set(messageIds);
+          setDirectSnaps((prev) =>
+            prev.map((m) =>
+              idSet.has(m.id) ? { ...m, isViewed: true, deliveryStatus: 'seen' as const } : m
+            )
           );
-        }
-      },
-      onMessagesSeen: (messageIds) => {
-        const idSet = new Set(messageIds);
-        setDirectSnaps((prev) =>
-          prev.map((m) =>
-            idSet.has(m.id) ? { ...m, isViewed: true, deliveryStatus: 'seen' as const } : m
-          )
-        );
-      },
-      onMessageReaction: (messageId, reactions) => {
-        setDirectSnaps((prev) =>
-          prev.map((m) =>
-            m.id === messageId
-              ? { ...m, reactions: Object.keys(reactions).length > 0 ? reactions : undefined }
-              : m
-          )
-        );
-      },
-    });
+        },
+        onMessageReaction: (messageId, reactions) => {
+          setDirectSnaps((prev) =>
+            prev.map((m) =>
+              m.id === messageId
+                ? { ...m, reactions: Object.keys(reactions).length > 0 ? reactions : undefined }
+                : m
+            )
+          );
+        },
+      });
+    }, 2000);
 
     const expiryPruner = window.setInterval(() => {
       const now = Date.now();
@@ -1047,7 +1035,8 @@ export default function App() {
 
     return () => {
       cancelled = true;
-      unsubscribeRealtime();
+      window.clearTimeout(bootDelayTimer);
+      unsubscribeRealtime?.();
       window.clearInterval(expiryPruner);
     };
   }, [creatorProfile, users, showToast]);

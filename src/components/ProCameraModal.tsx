@@ -792,18 +792,21 @@ export const ProCameraModal: React.FC<ProCameraModalProps> = ({
         throw unsupportedErr;
       }
 
-      const wantW =
+      const isRamSaver = getIsRamSaverMode();
+      const rawWantW =
         resFps === '8K/60FPS' || resFps === '4K UHD/60FPS'
           ? 3840
           : resFps === '1080p/120FPS'
           ? 1920
           : 1280;
-      const wantH =
+      const rawWantH =
         resFps === '8K/60FPS' || resFps === '4K UHD/60FPS'
           ? 2160
           : resFps === '1080p/120FPS'
           ? 1080
           : 720;
+      const wantW = isRamSaver ? Math.min(rawWantW, 1280) : rawWantW;
+      const wantH = isRamSaver ? Math.min(rawWantH, 720) : rawWantH;
 
       const hasLiveAudio = Boolean(audioTrackRef.current && audioTrackRef.current.readyState === 'live');
       const needAudio = !hasLiveAudio;
@@ -3003,7 +3006,7 @@ export const ProCameraModal: React.FC<ProCameraModalProps> = ({
               className="absolute bottom-2 left-0 right-0 z-30 flex flex-col gap-1.5 px-2"
             >
               {/* Smooth Pinch / Slider Zoom Control Bar */}
-              <div className="flex flex-col gap-1.5 bg-black/65 backdrop-blur-md rounded-2xl border border-white/10 px-2.5 py-1.5">
+              <div className="flex flex-col gap-1.5 bg-neutral-950/90 rounded-2xl border border-white/15 px-2.5 py-1.5 [transform:translate3d(0,0,0)]">
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] font-black text-amber-300 tabular-nums min-w-[34px]">
                     {zoomLevel.toFixed(1)}x

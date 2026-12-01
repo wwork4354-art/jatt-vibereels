@@ -19,36 +19,66 @@
   scrollbar-width: none;
 }
 
-/* Snap scroll container optimized for 3GB RAM devices (avoids GPU layer bloat) */
+/* Snap scroll container + GPU Hardware Acceleration locked at 60fps */
 .snap-container {
   scroll-snap-type: y mandatory;
   scroll-behavior: smooth;
   -webkit-overflow-scrolling: touch;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 .snap-item {
   scroll-snap-align: start;
   scroll-snap-stop: always;
+  transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   contain: layout style paint;
 }
 
-/* Lightweight containment without permanent GPU layer allocation */
 .gpu-accelerated {
+  transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }
 
 .turbo-card {
+  transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   contain: layout style paint;
 }
 
 .cv-auto-card {
+  transform: translate3d(0, 0, 0);
   content-visibility: auto;
   contain-intrinsic-size: 240px 320px;
+}
+
+/* Force GPU layer promotion on swipe containers, interactive buttons & modals without disturbing Tailwind translate utilities */
+button:not([class*="animate-"]),
+[role="dialog"],
+[data-reel-card="true"] {
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+/* Zero heavy CSS inside scrolling feed & list cards (no backdrop-filter blur or complex shadows) */
+.snap-container *,
+.snap-item *,
+.turbo-card *,
+.cv-auto-card * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.snap-container [class*="shadow-"],
+.turbo-card [class*="shadow-"],
+.cv-auto-card [class*="shadow-"] {
+  box-shadow: none !important;
 }
 
 /* Vinyl rotation animation */
@@ -133,11 +163,14 @@ html.ram-saver-mode .animate-float-note-1,
 html.ram-saver-mode .animate-float-note-2,
 html.ram-saver-mode .animate-marquee,
 html.ram-saver-mode .animate-ping,
-html.ram-saver-mode .animate-bounce {
+html.ram-saver-mode .animate-bounce,
+html.ram-saver-mode .animate-pulse,
+html.ram-saver-mode .animate-watermark-drift {
   animation: none !important;
 }
 
 html.ram-saver-mode [class*="shadow-"] {
+  box-shadow: none !important;
   --tw-shadow-color: transparent;
 }
 

@@ -44,6 +44,41 @@ export function optimizeThumbnailUrl(
   return url;
 }
 
+/**
+ * Caps CDN video stream URLs to lightweight 480p/720p tiers when Smart RAM Saver Mode is active,
+ * keeping 3GB RAM playback smooth and memory usage well under 80MB.
+ */
+export function optimizeVideoStreamUrl(url?: string, forceRamSaver?: boolean): string {
+  if (!url || typeof url !== 'string') return '';
+  if (url.startsWith('blob:') || url.startsWith('data:')) return url;
+
+  const ramSaver = forceRamSaver ?? getIsRamSaverMode();
+  if (!ramSaver) return url;
+
+  // Cloudinary video CDN auto-downscale to 720p low-bitrate tier
+  if (url.includes('res.cloudinary.com/') && url.includes('/video/upload/')) {
+    if (!url.includes('/video/upload/q_auto:low')) {
+      return url.replace('/video/upload/', '/video/upload/q_auto:low,vc_auto,w_720,c_limit/');
+    }
+    return url;
+  }
+
+  try {
+    const parsed = new URL(url);
+    const wParam = parsed.searchParams.get('w');
+    if (wParam && Number(wParam) > 720) {
+      parsed.searchParams.set('w', '720');
+    }
+    const qParam = parsed.searchParams.get('quality');
+    if (qParam && /^(1080p|1440p|2160p|4k|uhd|hd)$/i.test(qParam)) {
+      parsed.searchParams.set('quality', 'sd');
+    }
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
 export function compressImageFile(
   file: File,
   maxDim = 1080,

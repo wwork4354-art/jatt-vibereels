@@ -399,7 +399,7 @@ const LiveStoriesBarComponent: React.FC<LiveStoriesBarProps> = ({
               setExpanded(true);
             }
           }}
-          className="group touch-none select-none flex flex-col items-center gap-0.5 px-3 py-1 rounded-full bg-neutral-950/92 backdrop-blur-md hover:bg-neutral-900 border border-white/20 shadow-lg shadow-black/60 cursor-grab active:cursor-grabbing active:scale-95 transition-transform"
+          className="group touch-none select-none flex flex-col items-center gap-0.5 px-3 py-1 rounded-full bg-neutral-950/95 hover:bg-neutral-900 border border-white/20 cursor-grab active:cursor-grabbing active:scale-95 transition-transform [transform:translate3d(0,0,0)]"
           title="Swipe down or tap to open Live Snaps & 24h Stories"
           aria-label="Open Live Snaps bar"
         >

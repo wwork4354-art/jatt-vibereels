@@ -72,7 +72,7 @@ const PWAInstallButtonComponent: React.FC<PWAInstallButtonProps> = ({
     <>
       {variant === 'banner' ? (
         <div className="fixed bottom-16 lg:bottom-5 left-3 right-3 sm:left-auto sm:right-5 sm:w-88 z-45 pointer-events-auto animate-in fade-in slide-in-from-bottom-4 duration-200">
-          <div className="rounded-2xl bg-neutral-950/95 border border-pink-500/45 shadow-2xl shadow-pink-600/20 p-3 flex items-center justify-between gap-2.5 backdrop-blur-md">
+          <div className="rounded-2xl bg-neutral-950/98 border border-pink-500/45 p-3 flex items-center justify-between gap-2.5 [transform:translate3d(0,0,0)]">
             <div className="flex items-center gap-2.5 min-w-0">
               <img
                 src={activeLogoSrc || DEFAULT_BRAND_LOGO_SRC}

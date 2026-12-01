@@ -26,10 +26,26 @@ export function isLowRamDevice(): boolean {
   if (mem !== null && mem <= 4) {
     return true;
   }
-  if (nav.connection?.saveData) {
+  if (
+    typeof nav.hardwareConcurrency === 'number' &&
+    nav.hardwareConcurrency > 0 &&
+    nav.hardwareConcurrency <= 4
+  ) {
+    return true;
+  }
+  if (
+    nav.connection?.saveData ||
+    nav.connection?.effectiveType === '2g' ||
+    nav.connection?.effectiveType === 'slow-2g'
+  ) {
     return true;
   }
   return false;
+}
+
+export function getRamVideoMaxHeight(ramSaver?: boolean): number {
+  const active = ramSaver ?? getIsRamSaverMode();
+  return active ? 720 : 2160;
 }
 
 export function getIsRamSaverMode(): boolean {

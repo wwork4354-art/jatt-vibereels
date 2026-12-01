@@ -34,7 +34,7 @@ import {
   saveVideoTimestamp,
 } from '../lib/playbackPersistence';
 import { useRamSaverMode } from '../lib/ramSaverMode';
-import { optimizeThumbnailUrl } from '../utils/imageOptimize';
+import { optimizeThumbnailUrl, optimizeVideoStreamUrl } from '../utils/imageOptimize';
 import { VideoThumbnail } from './VideoThumbnail';
 import {
   captureVideoFrameDataUrl,
@@ -152,6 +152,8 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
   const [cachedThumb, setCachedThumb] = useState<string>(() =>
     getCachedVideoThumbnail(video.videoUrl)
   );
+  const [hasFirstFrame, setHasFirstFrame] = useState(false);
+  const effectiveVideoUrl = optimizeVideoStreamUrl(video.videoUrl, isRamSaverMode);
   const isDownloadAllowed = video.allowDownload !== false;
 
   const isOwnPost = Boolean(
@@ -174,6 +176,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
     setVideoError(false);
     setIsOptionsMenuOpen(false);
     setIsCaptureShieldActive(false);
+    setHasFirstFrame(false);
     setCachedThumb(getCachedVideoThumbnail(video.videoUrl));
     visibilityResumeTimeRef.current = 0;
     setCurrentTime(0);
@@ -321,11 +324,14 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
         soundEngine.stopTrack();
       }
       setIsPlaying(false);
+      if (!isActive) {
+        setHasFirstFrame(false);
+      }
       return;
     }
 
-    if (el.getAttribute('src') !== video.videoUrl) {
-      el.setAttribute('src', video.videoUrl);
+    if (el.getAttribute('src') !== effectiveVideoUrl) {
+      el.setAttribute('src', effectiveVideoUrl);
     }
     el.preload = 'auto';
     el.volume = Math.max(0, Math.min(1, originalVol));
@@ -933,7 +939,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
             )}
             {isPlaying && !cleanMode && !shouldShieldMedia && (
               <div
-                className={`absolute top-20 z-20 px-2.5 py-1 rounded-full bg-neutral-950/90 backdrop-blur-md border border-pink-500/40 flex items-center gap-1.5 pointer-events-none shadow-md ${
+                className={`absolute top-20 z-20 px-2.5 py-1 rounded-full bg-neutral-950/92 border border-pink-500/40 flex items-center gap-1.5 pointer-events-none [transform:translate3d(0,0,0)] ${
                   isLeftControls ? 'right-4' : 'left-4'
                 }`}
               >
@@ -950,13 +956,33 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
               <div
                 className={
                   isLandscape
-                    ? 'relative w-full max-w-4xl aspect-video mx-auto rounded-none sm:rounded-2xl overflow-hidden bg-black shadow-2xl border border-neutral-800/60 flex items-center justify-center gpu-accelerated'
-                    : 'relative w-full h-full sm:max-w-[440px] mx-auto flex items-center justify-center gpu-accelerated'
+                    ? 'relative w-full max-w-4xl aspect-video mx-auto rounded-none sm:rounded-2xl overflow-hidden bg-black border border-neutral-800/60 flex items-center justify-center [transform:translate3d(0,0,0)]'
+                    : 'relative w-full h-full sm:max-w-[440px] mx-auto flex items-center justify-center [transform:translate3d(0,0,0)]'
                 }
               >
+                {/* Instant Zero-Black-Screen Poster Under-Layer while video buffers frame 0 */}
+                {!hasFirstFrame && (
+                  <div className="absolute inset-0 z-0 pointer-events-none flex items-center justify-center bg-neutral-950">
+                    <VideoThumbnail
+                      videoUrl={effectiveVideoUrl}
+                      posterUrl={effectivePoster}
+                      mediaType={video.mediaType}
+                      title={video.title}
+                      mode={isRamSaverMode ? 'grid' : 'hero'}
+                      isRamSaverMode={isRamSaverMode}
+                      fallbackGradient={video.fallbackGradient}
+                      disableVideoFallback={true}
+                      className={
+                        isLandscape
+                          ? 'w-full h-full object-contain opacity-95'
+                          : 'w-full h-full object-cover sm:object-contain opacity-95'
+                      }
+                    />
+                  </div>
+                )}
                 <video
                   ref={videoRef}
-                  src={video.videoUrl}
+                  src={effectiveVideoUrl}
                   poster={effectivePoster || undefined}
                   playsInline
                   loop
@@ -971,7 +997,11 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                     if (!isDownloadAllowed) e.preventDefault();
                   }}
                   onTimeUpdate={handleTimeUpdate}
+                  onPlaying={() => {
+                    if (!hasFirstFrame) setHasFirstFrame(true);
+                  }}
                   onLoadedData={() => {
+                    setHasFirstFrame(true);
                     if (videoRef.current && !effectivePoster && video.videoUrl) {
                       const captured = captureVideoFrameDataUrl(videoRef.current, 360);
                       if (captured) {
@@ -992,12 +1022,12 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                   onError={() => {
                     if (isActive) setVideoError(true);
                   }}
-                  className={`${
+                  className={`relative z-[1] ${
                     isLandscape
                       ? 'w-full h-full object-contain [transform:translate3d(0,0,0)] will-change-transform'
                       : 'w-full h-full object-cover sm:object-contain [transform:translate3d(0,0,0)] will-change-transform'
-                  } select-none [-webkit-touch-callout:none] transition-all duration-200 ${
-                    shouldShieldMedia ? 'blur-2xl brightness-0' : ''
+                  } select-none [-webkit-touch-callout:none] transition-opacity duration-150 ${
+                    shouldShieldMedia ? 'opacity-0' : hasFirstFrame || !effectivePoster ? 'opacity-100' : 'opacity-0'
                   }`}
                 />
                 {!isDownloadAllowed && (
@@ -1010,22 +1040,22 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                 )}
               </div>
             ) : !videoError ? (
-              /* Off-screen adjacent card: strict preloading for Next +1 video ONLY; zero video DOM for prev cards */
-              <div className="w-full h-full sm:max-w-[440px] mx-auto flex items-center justify-center bg-neutral-950 gpu-accelerated">
+              /* Off-screen adjacent card: strict preload="metadata" on Next (+1) ONLY; zero video DOM (preload=none) on Prev (-1) */
+              <div className="w-full h-full sm:max-w-[440px] mx-auto flex items-center justify-center bg-neutral-950 [transform:translate3d(0,0,0)]">
                 <VideoThumbnail
-                  videoUrl={video.videoUrl}
+                  videoUrl={effectiveVideoUrl}
                   posterUrl={effectivePoster}
                   mediaType={video.mediaType}
                   title={video.title}
                   mode={isRamSaverMode ? 'grid' : 'hero'}
                   isRamSaverMode={isRamSaverMode}
                   fallbackGradient={video.fallbackGradient}
-                  disableVideoFallback={!isNext}
-                  className="w-full h-full object-cover sm:object-contain opacity-90 gpu-accelerated"
+                  disableVideoFallback={true}
+                  className="w-full h-full object-cover sm:object-contain opacity-90 [transform:translate3d(0,0,0)]"
                 />
-                {isNext && !isActive && video.videoUrl && (
+                {isNext && !isActive && effectiveVideoUrl && (
                   <video
-                    src={video.videoUrl}
+                    src={effectiveVideoUrl}
                     preload="metadata"
                     muted
                     playsInline
@@ -1040,12 +1070,12 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
             {/* Fallback visual if video fails or is unsupported (lightweight static card in RAM Saver Mode) */}
             {videoError && (
               <div
-                className={`relative w-full h-full flex items-center justify-center [transform:translateZ(0)] ${
+                className={`relative w-full h-full flex items-center justify-center [transform:translate3d(0,0,0)] ${
                   isRamSaverMode ? `bg-gradient-to-b ${video.fallbackGradient || 'from-neutral-900 to-black'}` : ''
                 }`}
               >
                 {!isRamSaverMode && <ProceduralCanvas theme={video.category} isPlaying={isPlaying} />}
-                <div className="absolute top-20 left-4 z-20 bg-neutral-950/90 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/20 flex items-center gap-2 shadow-lg [transform:translateZ(0)]">
+                <div className="absolute top-20 left-4 z-20 bg-neutral-950/92 px-3 py-1.5 rounded-full border border-white/20 flex items-center gap-2 [transform:translate3d(0,0,0)]">
                   <span className={`w-2 h-2 rounded-full bg-pink-500 ${isRamSaverMode ? '' : 'animate-ping'}`} />
                   <span className="text-[11px] font-semibold text-neutral-300">Live Visual Reel</span>
                 </div>
@@ -1128,16 +1158,16 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
         ))}
       </div>
 
-      {/* Top Scrim Bar & Floating Quick-Action Pill (spaced cleanly below Live Snaps pill, high-contrast frosted surface) */}
+      {/* Top Scrim Bar & Floating Quick-Action Pill (Zero backdrop-blur for 60fps mobile GPU speed) */}
       <div
-        className={`absolute top-0 left-0 right-0 h-28 pointer-events-none z-40 flex items-start justify-between gap-2 px-2.5 sm:px-4 pt-10 sm:mx-auto transition-all duration-200 [transform:translateZ(0)] ${
-          cleanMode ? 'bg-transparent' : 'bg-gradient-to-b from-black/85 via-black/45 to-transparent'
+        className={`absolute top-0 left-0 right-0 h-28 pointer-events-none z-40 flex items-start justify-between gap-2 px-2.5 sm:px-4 pt-10 sm:mx-auto transition-opacity duration-150 [transform:translate3d(0,0,0)] ${
+          cleanMode ? 'bg-transparent' : 'bg-gradient-to-b from-black/80 to-transparent'
         } ${isLandscape ? 'sm:max-w-4xl' : 'sm:max-w-[440px]'}`}
       >
         {/* Left: Audio Mute / Unmute (hidden in Clean Screen Mode) */}
         <div
-          className={`flex items-center gap-1.5 shrink-0 transition-all duration-200 [transform:translateZ(0)] ${
-            cleanMode ? 'opacity-0 pointer-events-none scale-95' : 'pointer-events-auto opacity-100'
+          className={`flex items-center gap-1.5 shrink-0 transition-opacity duration-150 [transform:translate3d(0,0,0)] ${
+            cleanMode ? 'opacity-0 pointer-events-none' : 'pointer-events-auto opacity-100'
           }`}
         >
           <button
@@ -1147,7 +1177,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
               onToggleMute();
               soundEngine.setMuted(!isMuted);
             }}
-            className="flex items-center gap-1 px-2 sm:px-3 py-1.5 rounded-full bg-neutral-950/90 backdrop-blur-md border border-white/20 text-white hover:bg-neutral-900 active:scale-95 transition-all text-xs font-semibold shadow-lg shadow-black/50 [transform:translateZ(0)]"
+            className="flex items-center gap-1 px-2 sm:px-3 py-1.5 rounded-full bg-neutral-950/92 border border-white/20 text-white hover:bg-neutral-900 active:scale-95 transition-transform text-xs font-semibold [transform:translate3d(0,0,0)]"
             aria-label={isMuted ? 'Unmute video' : 'Mute video'}
           >
             {isMuted ? (
@@ -1159,7 +1189,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
               </>
             ) : (
               <>
-                <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-pink-400 animate-pulse shrink-0" />
+                <Volume2 className={`w-3.5 h-3.5 sm:w-4 sm:h-4 text-pink-400 shrink-0 ${isRamSaverMode ? '' : 'animate-pulse'}`} />
                 <span className="text-[10px] sm:text-[11px] text-pink-300 hidden min-[380px]:inline whitespace-nowrap">
                   Audio on
                 </span>
@@ -1173,10 +1203,10 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
           {/* Floating Quick-Action Pill: (1) Hide/Show UI  (2) Swap Left/Right */}
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`inline-flex items-center rounded-full border shadow-lg shadow-black/50 backdrop-blur-md transition-all [transform:translateZ(0)] ${
+            className={`inline-flex items-center rounded-full border transition-colors [transform:translate3d(0,0,0)] ${
               cleanMode
-                ? 'bg-neutral-950/90 border-white/25 hover:bg-neutral-900'
-                : 'bg-neutral-950/90 border-white/20'
+                ? 'bg-neutral-950/92 border-white/25 hover:bg-neutral-900'
+                : 'bg-neutral-950/92 border-white/20'
             }`}
           >
             <button
@@ -1249,7 +1279,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
           {!cleanMode && (
             <>
               <div
-                className="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-full bg-neutral-950/90 backdrop-blur-md border border-white/20 text-white text-[10px] sm:text-[11px] font-bold tabular-nums shadow-lg shadow-black/50 [transform:translateZ(0)]"
+                className="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-full bg-neutral-950/92 border border-white/20 text-white text-[10px] sm:text-[11px] font-bold tabular-nums [transform:translate3d(0,0,0)]"
                 title="Total Views"
               >
                 <Eye className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
@@ -1264,10 +1294,10 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                       e.stopPropagation();
                       setIsOptionsMenuOpen((prev) => !prev);
                     }}
-                    className={`p-1.5 rounded-full backdrop-blur-md border shadow-lg shadow-black/50 active:scale-95 transition-all cursor-pointer [transform:translateZ(0)] ${
+                    className={`p-1.5 rounded-full border active:scale-95 transition-transform cursor-pointer [transform:translate3d(0,0,0)] ${
                       isOptionsMenuOpen
                         ? 'bg-pink-600 text-white border-pink-400'
-                        : 'bg-neutral-950/90 hover:bg-neutral-900 text-white border-white/20'
+                        : 'bg-neutral-950/92 hover:bg-neutral-900 text-white border-white/20'
                     }`}
                     title="Creator Video Options (Download Privacy & Delete)"
                     aria-label="Creator Video Options"
@@ -1284,7 +1314,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                         setIsOptionsMenuOpen(false);
                         setIsConfirmingDelete(true);
                       }}
-                      className="p-1.5 rounded-full bg-rose-600/90 hover:bg-rose-500 backdrop-blur-md text-white border border-rose-300/45 shadow-lg shadow-black/50 active:scale-95 transition-all cursor-pointer [transform:translateZ(0)]"
+                      className="p-1.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white border border-rose-300/45 active:scale-95 transition-transform cursor-pointer [transform:translate3d(0,0,0)]"
                       title="Delete this uploaded post"
                       aria-label="Delete post"
                     >
@@ -1295,7 +1325,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                   {isOptionsMenuOpen && (
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="absolute right-0 top-full mt-2 w-64 rounded-2xl bg-neutral-950/98 border border-neutral-800 p-3 shadow-2xl z-50 space-y-2.5 animate-in fade-in slide-in-from-top-2 duration-150"
+                      className="absolute right-0 top-full mt-2 w-64 rounded-2xl bg-neutral-950 border border-neutral-800 p-3 z-50 space-y-2.5 [transform:translate3d(0,0,0)]"
                     >
                       <p className="text-[10px] font-black uppercase tracking-wider text-neutral-400 px-1">
                         Creator Video Options
@@ -1438,17 +1468,17 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
         </div>
       )}
 
-      {/* Vertical Overlay Action Buttons (Left Side by default, switchable via Swap toggle, hidden in Clean Screen Mode) */}
+      {/* Vertical Overlay Action Buttons (Zero heavy box-shadow / GPU translated) */}
       <div
-        className={`absolute bottom-24 sm:bottom-20 z-30 flex flex-col items-center gap-4 sm:max-w-md transition-all duration-300 ease-out [transform:translateZ(0)] ${
+        className={`absolute bottom-24 sm:bottom-20 z-30 flex flex-col items-center gap-4 sm:max-w-md transition-opacity duration-150 [transform:translate3d(0,0,0)] ${
           isLeftControls ? 'left-3' : 'right-3'
-        } ${cleanMode ? 'opacity-0 pointer-events-none scale-95' : 'opacity-100 pointer-events-auto'}`}
+        } ${cleanMode ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'}`}
       >
         {/* Creator Avatar with Follow Button */}
         <div className="relative mb-1 flex flex-col items-center">
           <button
             type="button"
-            className="relative w-11 h-11 rounded-full p-0.5 border-2 border-white/80 overflow-hidden shadow-md hover:scale-105 active:scale-95 transition-transform bg-neutral-900 cursor-pointer [transform:translateZ(0)]"
+            className="relative w-11 h-11 rounded-full p-0.5 border-2 border-white/80 overflow-hidden hover:scale-105 active:scale-95 transition-transform bg-neutral-900 cursor-pointer [transform:translate3d(0,0,0)]"
             onClick={(e) => {
               e.stopPropagation();
               if (onOpenCreatorProfile) {
@@ -1475,7 +1505,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                 e.stopPropagation();
                 onFollowToggle(video.creator.username);
               }}
-              className={`absolute -bottom-2 w-5 h-5 rounded-full text-white flex items-center justify-center shadow-sm active:scale-90 transition-transform cursor-pointer ${
+              className={`absolute -bottom-2 w-5 h-5 rounded-full text-white flex items-center justify-center active:scale-90 transition-transform cursor-pointer [transform:translate3d(0,0,0)] ${
                 effectiveIsMutual
                   ? 'bg-cyan-500 hover:bg-cyan-400'
                   : effectiveIsFollowing
@@ -1518,25 +1548,25 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
             onLikeToggle(video.id);
             soundEngine.playLikeSound();
           }}
-          className="flex flex-col items-center gap-1 group active:scale-90 transition-transform"
+          className="flex flex-col items-center gap-1 group active:scale-90 transition-transform [transform:translate3d(0,0,0)]"
           aria-label={video.isLiked ? 'Unlike' : 'Like'}
         >
           <div
-            className={`w-11 h-11 rounded-full flex items-center justify-center transition-all [transform:translateZ(0)] ${
+            className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors [transform:translate3d(0,0,0)] ${
               video.isLiked
-                ? 'bg-red-500/25 border border-red-500/40 text-red-500 shadow-md shadow-red-500/20'
-                : 'bg-neutral-900/90 hover:bg-neutral-800 text-white border border-white/10'
+                ? 'bg-red-500/25 border border-red-500/50 text-red-500'
+                : 'bg-neutral-900/92 hover:bg-neutral-800 text-white border border-white/15'
             }`}
           >
             <Heart
-              className={`w-6 h-6 transition-all ${
+              className={`w-6 h-6 transition-transform ${
                 video.isLiked
                   ? 'fill-red-500 text-red-500 scale-110'
                   : 'text-white group-hover:scale-110'
               }`}
             />
           </div>
-          <span className="text-[11px] font-bold text-white drop-shadow-md tabular-nums">
+          <span className="text-[11px] font-bold text-white tabular-nums">
             {video.stats.likes.toLocaleString()}
           </span>
         </button>
@@ -1548,13 +1578,13 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
             e.stopPropagation();
             onOpenComments(video);
           }}
-          className="flex flex-col items-center gap-1 group active:scale-90 transition-transform"
+          className="flex flex-col items-center gap-1 group active:scale-90 transition-transform [transform:translate3d(0,0,0)]"
           aria-label="Comments"
         >
-          <div className="w-11 h-11 rounded-full bg-neutral-900/90 hover:bg-neutral-800 text-white border border-white/10 flex items-center justify-center transition-all group-hover:scale-105 [transform:translateZ(0)]">
+          <div className="w-11 h-11 rounded-full bg-neutral-900/92 hover:bg-neutral-800 text-white border border-white/15 flex items-center justify-center transition-transform group-hover:scale-105 [transform:translate3d(0,0,0)]">
             <MessageCircle className="w-6 h-6 text-white" />
           </div>
-          <span className="text-[11px] font-bold text-white drop-shadow-md tabular-nums">
+          <span className="text-[11px] font-bold text-white tabular-nums">
             {video.stats.comments.toLocaleString()}
           </span>
         </button>
@@ -1566,25 +1596,25 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
             e.stopPropagation();
             onSaveToggle(video.id);
           }}
-          className="flex flex-col items-center gap-1 group active:scale-90 transition-transform"
+          className="flex flex-col items-center gap-1 group active:scale-90 transition-transform [transform:translate3d(0,0,0)]"
           aria-label={video.isSaved ? 'Remove from bookmarks' : 'Bookmark video'}
         >
           <div
-            className={`w-11 h-11 rounded-full flex items-center justify-center transition-all [transform:translateZ(0)] ${
+            className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors [transform:translate3d(0,0,0)] ${
               video.isSaved
-                ? 'bg-amber-500/25 border border-amber-500/40 text-amber-400 shadow-md shadow-amber-500/20'
-                : 'bg-neutral-900/90 hover:bg-neutral-800 text-white border border-white/10'
+                ? 'bg-amber-500/25 border border-amber-500/50 text-amber-400'
+                : 'bg-neutral-900/92 hover:bg-neutral-800 text-white border border-white/15'
             }`}
           >
             <Bookmark
-              className={`w-5 h-5 transition-all ${
+              className={`w-5 h-5 transition-transform ${
                 video.isSaved
                   ? 'fill-amber-400 text-amber-400 scale-110'
                   : 'text-white group-hover:scale-110'
               }`}
             />
           </div>
-          <span className="text-[11px] font-bold text-white drop-shadow-md tabular-nums">
+          <span className="text-[11px] font-bold text-white tabular-nums">
             {formatCount(video.stats.saves)}
           </span>
         </button>
@@ -1596,13 +1626,13 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
             e.stopPropagation();
             onOpenShare(video);
           }}
-          className="flex flex-col items-center gap-1 group active:scale-90 transition-transform"
+          className="flex flex-col items-center gap-1 group active:scale-90 transition-transform [transform:translate3d(0,0,0)]"
           aria-label="Share reel"
         >
-          <div className="w-11 h-11 rounded-full bg-neutral-900/90 hover:bg-neutral-800 text-white border border-white/10 flex items-center justify-center transition-all group-hover:scale-105 [transform:translateZ(0)]">
+          <div className="w-11 h-11 rounded-full bg-neutral-900/92 hover:bg-neutral-800 text-white border border-white/15 flex items-center justify-center transition-transform group-hover:scale-105 [transform:translate3d(0,0,0)]">
             <Share2 className="w-5 h-5 text-white" />
           </div>
-          <span className="text-[11px] font-bold text-white drop-shadow-md tabular-nums">
+          <span className="text-[11px] font-bold text-white tabular-nums">
             {formatCount(video.stats.shares)}
           </span>
         </button>
@@ -1613,14 +1643,14 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
             type="button"
             disabled={isDownloadingReel}
             onClick={handleDownloadMedia}
-            className="flex flex-col items-center gap-1 group active:scale-90 transition-transform disabled:opacity-60"
+            className="flex flex-col items-center gap-1 group active:scale-90 transition-transform disabled:opacity-60 [transform:translate3d(0,0,0)]"
             aria-label="Download or save to gallery"
             title="Download / Save to Device Gallery"
           >
-            <div className="relative w-11 h-11 rounded-full flex items-center justify-center transition-all group-hover:scale-105 [transform:translateZ(0)] bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-300 border border-cyan-400/40">
+            <div className="relative w-11 h-11 rounded-full flex items-center justify-center transition-transform group-hover:scale-105 [transform:translate3d(0,0,0)] bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-300 border border-cyan-400/40">
               <Download className={`w-5 h-5 text-cyan-300 ${isDownloadingReel ? 'animate-bounce' : ''}`} />
             </div>
-            <span className="text-[11px] font-bold drop-shadow-md tabular-nums text-cyan-300">
+            <span className="text-[11px] font-bold tabular-nums text-cyan-300">
               {isDownloadingReel ? 'Saving' : formatCount(video.stats.downloads)}
             </span>
           </button>
@@ -1637,10 +1667,10 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
             title="Creator disabled downloads"
             className="flex flex-col items-center gap-1 opacity-90 cursor-not-allowed max-w-[66px]"
           >
-            <div className="relative w-11 h-11 rounded-full flex items-center justify-center bg-neutral-950/90 text-amber-400 border border-amber-500/45 shadow-md">
+            <div className="relative w-11 h-11 rounded-full flex items-center justify-center bg-neutral-950/92 text-amber-400 border border-amber-500/45">
               <Lock className="w-4 h-4 text-amber-400" />
             </div>
-            <span className="text-[9px] leading-tight text-center font-bold text-amber-300 drop-shadow-md">
+            <span className="text-[9px] leading-tight text-center font-bold text-amber-300">
               Creator disabled downloads
             </span>
           </div>
@@ -1666,11 +1696,11 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
             </>
           )}
           <div
-            className={`w-11 h-11 rounded-full bg-neutral-900 border-2 border-neutral-700/80 p-1 flex items-center justify-center shadow-xl ${
+            className={`w-11 h-11 rounded-full bg-neutral-900 border-2 border-neutral-700 p-1 flex items-center justify-center [transform:translate3d(0,0,0)] ${
               isPlaying && !isRamSaverMode ? 'animate-spin-slow' : ''
             }`}
           >
-            <div className="w-full h-full rounded-full bg-gradient-to-tr from-pink-600 via-purple-600 to-indigo-600 flex items-center justify-center">
+            <div className="w-full h-full rounded-full bg-pink-600 flex items-center justify-center">
               <div className="w-3 h-3 rounded-full bg-neutral-950 border border-neutral-700" />
             </div>
           </div>
