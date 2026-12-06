@@ -16,6 +16,8 @@ import {
   Users,
   UserMinus,
   MessageCircle,
+  Link2,
+  ExternalLink,
 } from 'lucide-react';
 import { CreatorProfileData, DirectSnapRecipient, VideoPost } from '../types';
 import {
@@ -33,6 +35,7 @@ import {
   getFollowingList,
 } from '../lib/socialGraph';
 import { optimizeThumbnailUrl } from '../utils/imageOptimize';
+import { formatBioLinkDisplay, sanitizeBioLinkUrl } from '../utils/security';
 
 interface PublicCreatorProfileViewProps {
   username: string;
@@ -314,6 +317,25 @@ const PublicCreatorProfileViewComponent: React.FC<PublicCreatorProfileViewProps>
           <p className="text-xs sm:text-sm text-neutral-300 max-w-md leading-relaxed px-2">
             {summary.bio || 'Sharing reels and music vibes on Jatt VibeReels.'}
           </p>
+
+          {/* Clickable Bio Link / Website URL */}
+          {(() => {
+            const safeBioLink = sanitizeBioLinkUrl(summary.bioLink || '');
+            if (!safeBioLink) return null;
+            return (
+              <a
+                href={safeBioLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 max-w-[90%] px-3 py-1.5 rounded-full bg-neutral-900 hover:bg-neutral-800 border border-cyan-500/40 text-cyan-300 hover:text-cyan-200 text-xs font-bold transition-colors"
+                title={safeBioLink}
+              >
+                <Link2 className="w-3.5 h-3.5 shrink-0 text-pink-400" />
+                <span className="truncate">{formatBioLinkDisplay(safeBioLink)}</span>
+                <ExternalLink className="w-3 h-3 shrink-0 opacity-80" />
+              </a>
+            );
+          })()}
 
           {/* Follow / Friends CTA OR Edit Own Channel */}
           <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">

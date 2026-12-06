@@ -40,6 +40,8 @@ import {
   Clock,
   MessageCircle,
   Wallet,
+  Link2,
+  ExternalLink,
 } from 'lucide-react';
 import {
   ActivityEvent,
@@ -90,6 +92,8 @@ import {
   sanitizeInputLive,
   sanitizeText,
   sanitizeSafeUrl,
+  sanitizeBioLinkUrl,
+  formatBioLinkDisplay,
   validateSafeMediaFile,
   verifyAdminPinAsync,
   verifyUsersTrackerPinAsync,
@@ -218,6 +222,8 @@ const CreatorProfileViewComponent: React.FC<CreatorProfileViewProps> = ({
   const [editName, setEditName] = useState(profile.name);
   const [editUsername, setEditUsername] = useState(profile.username);
   const [editBio, setEditBio] = useState(profile.bio);
+  const [editBioLink, setEditBioLink] = useState(profile.bioLink || '');
+  const [bioLinkError, setBioLinkError] = useState('');
   const [editAvatar, setEditAvatar] = useState(profile.avatar);
   const [pendingAvatarBlob, setPendingAvatarBlob] = useState<Blob | null>(null);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
@@ -487,6 +493,8 @@ const CreatorProfileViewComponent: React.FC<CreatorProfileViewProps> = ({
     setEditName(profile.name);
     setEditUsername(profile.username);
     setEditBio(profile.bio);
+    setEditBioLink(profile.bioLink || '');
+    setBioLinkError('');
     setEditAvatar(profile.avatar);
     setPendingAvatarBlob(null);
     setIsEditing(true);
@@ -554,6 +562,16 @@ const CreatorProfileViewComponent: React.FC<CreatorProfileViewProps> = ({
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedBioLink = editBioLink.trim();
+    const normalizedBioLink = trimmedBioLink ? sanitizeBioLinkUrl(trimmedBioLink) : '';
+    if (trimmedBioLink && !normalizedBioLink) {
+      setBioLinkError(
+        'Enter a valid website, YouTube, Instagram, or WhatsApp link (e.g. youtube.com/@yourchannel).'
+      );
+      onShowToast('Please enter a valid Bio Link / Website URL.');
+      return;
+    }
+    setBioLinkError('');
     setIsSavingProfile(true);
     try {
       const check = await checkUsernameAvailability(editUsername, profile.id, videos);
@@ -589,6 +607,7 @@ const CreatorProfileViewComponent: React.FC<CreatorProfileViewProps> = ({
         name: sanitizeText(editName, 80) || 'Jatt Creator',
         username: cleanUsername,
         bio: sanitizeText(editBio, 240),
+        bioLink: normalizedBioLink,
         avatar: finalAvatarUrl,
         profileViews: profileViewsCount,
       };
@@ -772,6 +791,25 @@ const CreatorProfileViewComponent: React.FC<CreatorProfileViewProps> = ({
           <p className="text-xs sm:text-sm text-neutral-300 max-w-md leading-relaxed px-2">
             {profile.bio || 'No bio added yet. Tap Edit Profile to customize your creator bio.'}
           </p>
+
+          {/* Clickable Bio Link / Website URL */}
+          {(() => {
+            const safeBioLink = sanitizeBioLinkUrl(profile.bioLink || '');
+            if (!safeBioLink) return null;
+            return (
+              <a
+                href={safeBioLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 max-w-[90%] px-3 py-1.5 rounded-full bg-neutral-900 hover:bg-neutral-800 border border-cyan-500/40 text-cyan-300 hover:text-cyan-200 text-xs font-bold transition-colors"
+                title={safeBioLink}
+              >
+                <Link2 className="w-3.5 h-3.5 shrink-0 text-pink-400" />
+                <span className="truncate">{formatBioLinkDisplay(safeBioLink)}</span>
+                <ExternalLink className="w-3 h-3 shrink-0 opacity-80" />
+              </a>
+            );
+          })()}
 
           {/* Action Buttons */}
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -2133,6 +2171,36 @@ const CreatorProfileViewComponent: React.FC<CreatorProfileViewProps> = ({
                   placeholder="Tell viewers about your reels..."
                   className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-hidden focus:border-pink-500 resize-none"
                 />
+              </div>
+
+              {/* Bio Link / Website URL */}
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-neutral-300 flex items-center gap-1.5">
+                  <Link2 className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Bio Link / Website URL</span>
+                </label>
+                <input
+                  type="text"
+                  inputMode="url"
+                  value={editBioLink}
+                  onChange={(e) => {
+                    setEditBioLink(sanitizeInputLive(e.target.value, 350));
+                    if (bioLinkError) setBioLinkError('');
+                  }}
+                  placeholder="https://youtube.com/@yourchannel or wa.me/..."
+                  className={`w-full bg-neutral-900 border rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-hidden ${
+                    bioLinkError
+                      ? 'border-rose-500/70 focus:border-rose-400'
+                      : 'border-neutral-800 focus:border-cyan-400'
+                  }`}
+                />
+                {bioLinkError ? (
+                  <p className="text-[11px] text-rose-400 font-medium">{bioLinkError}</p>
+                ) : (
+                  <p className="text-[10px] text-neutral-500">
+                    YouTube, Instagram, WhatsApp, or website link (https:// added automatically if missing).
+                  </p>
+                )}
               </div>
 
               {/* Actions */}

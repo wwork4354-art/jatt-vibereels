@@ -11,7 +11,12 @@ import {
 } from '../types';
 import { searchAudioLibrary } from '../data/audioLibrary';
 import { removeOfflineSavedPost } from './offlineMediaStore';
-import { sanitizeText, sanitizeUsername, sanitizeSafeUrl } from '../utils/security';
+import {
+  sanitizeText,
+  sanitizeUsername,
+  sanitizeSafeUrl,
+  sanitizeBioLinkUrl,
+} from '../utils/security';
 import { uploadMediaToCloudinary } from './cloudinaryService';
 
 export const USER_PROFILE_ID_KEY = 'jatt_user_profile_id';
@@ -107,6 +112,7 @@ const schemaCapabilities = {
   profilesTableAvailable: true,
   profilesHasFullName: true,
   profilesHasCreatedAt: true,
+  profilesHasBioLink: true,
   commentsTableAvailable: true,
   interactionsTableAvailable: true,
 };
@@ -130,8 +136,25 @@ function isMissingProfileColumnError(err: { code?: string; message?: string } | 
     err.code === '42703' ||
     msg.includes('full_name') ||
     msg.includes('created_at') ||
+    msg.includes('bio_link') ||
     msg.includes('could not find the')
   );
+}
+
+function extractBioAndMeta(rawBio: unknown, rawBioLink?: unknown): {
+  cleanBio: string;
+  bioLink: string;
+  userMetaMatch: RegExpMatchArray | null;
+} {
+  const raw = String(rawBio || '');
+  const userMetaMatch = raw.match(/\[\[USER_META:([^|\]]*)\|([^|\]]*)\|([^\]]*)\]\]/);
+  const linkMatch = raw.match(/\[\[BIO_LINK:([^\]]*)\]\]/);
+  const cleanBio = raw
+    .replace(/\[\[USER_META:[^\]]*\]\]/g, '')
+    .replace(/\[\[BIO_LINK:[^\]]*\]\]/g, '')
+    .trim();
+  const bioLink = sanitizeBioLinkUrl(String(rawBioLink || linkMatch?.[1] || ''));
+  return { cleanBio, bioLink, userMetaMatch };
 }
 
 function detectPostsColumns(rows: Record<string, unknown>[]): void {
@@ -167,6 +190,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   display_name text NOT NULL,
   full_name text DEFAULT '',
   bio text DEFAULT '',
+  bio_link text DEFAULT '',
   avatar_url text DEFAULT '',
   followers_count bigint DEFAULT 0,
   profile_views bigint DEFAULT 0,
@@ -176,6 +200,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 
 ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS full_name text DEFAULT '',
+  ADD COLUMN IF NOT EXISTS bio_link text DEFAULT '',
   ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();
 
 CREATE TABLE IF NOT EXISTS public.post_comments (
@@ -1204,6 +1229,7 @@ export async function upsertUserProfileInSupabase(
     normalizeCreatorUsername(profile.username) || sanitizeUsername(profile.username) || 'creator';
   const safeName = sanitizeText(profile.name, 60) || cleanUsername;
   const safeBio = sanitizeText(profile.bio, 250);
+  const safeBioLink = sanitizeBioLinkUrl(profile.bioLink || '');
   const safeAvatar =
     sanitizeSafeUrl(profile.avatar) ||
     'https://i.ibb.co/4RL7mmcB/Cinematic-Urban-Fashion-Poster.png';
@@ -1212,11 +1238,12 @@ export async function upsertUserProfileInSupabase(
     name: safeName,
     username: cleanUsername,
     bio: safeBio,
+    bioLink: safeBioLink,
     avatar: safeAvatar,
   };
   saveLocalCreatorDirectoryEntry(safeProfile);
 
-  // Also sync creator display_name / username / avatar in local user posts cache
+  // Also sync creator display_name / username / avatar / bioLink in local user posts cache
   try {
     const localPosts = getStoredLocalPosts();
     if (localPosts.length > 0) {
@@ -1230,6 +1257,7 @@ export async function upsertUserProfileInSupabase(
                 username: cleanUsername,
                 avatar: safeProfile.avatar,
                 bio: safeProfile.bio,
+                bioLink: safeProfile.bioLink,
               },
             }
           : p
@@ -1247,15 +1275,22 @@ export async function upsertUserProfileInSupabase(
   let didSync = false;
   try {
     if (schemaCapabilities.profilesTableAvailable) {
+      const bioWithFallback =
+        !schemaCapabilities.profilesHasBioLink && safeBioLink
+          ? `${safeBio}${safeBio ? ' ' : ''}[[BIO_LINK:${safeBioLink}]]`
+          : safeBio;
       const basePayload: Record<string, unknown> = {
         id: safeProfile.id,
         username: cleanUsername,
         display_name: safeProfile.name,
-        bio: safeProfile.bio,
+        bio: bioWithFallback,
         avatar_url: safeProfile.avatar,
         followers_count: safeProfile.baseFollowers,
         updated_at: new Date().toISOString(),
       };
+      if (schemaCapabilities.profilesHasBioLink) {
+        basePayload.bio_link = safeBioLink;
+      }
       if (schemaCapabilities.profilesHasFullName) {
         basePayload.full_name = safeProfile.name;
       }
@@ -1266,11 +1301,23 @@ export async function upsertUserProfileInSupabase(
       let { error } = await supabase
         .from('profiles')
         .upsert(basePayload, { onConflict: 'id' });
-      if (error && isMissingProfileColumnError(error)) {
-        schemaCapabilities.profilesHasFullName = false;
-        schemaCapabilities.profilesHasCreatedAt = false;
-        delete basePayload.full_name;
-        delete basePayload.created_at;
+      let colRetries = 0;
+      while (error && isMissingProfileColumnError(error) && colRetries < 3) {
+        colRetries += 1;
+        const msg = (error.message || '').toLowerCase();
+        if (msg.includes('bio_link') || (!msg.includes('full_name') && !msg.includes('created_at'))) {
+          schemaCapabilities.profilesHasBioLink = false;
+          delete basePayload.bio_link;
+          basePayload.bio = safeBioLink
+            ? `${safeBio}${safeBio ? ' ' : ''}[[BIO_LINK:${safeBioLink}]]`
+            : safeBio;
+        }
+        if (msg.includes('full_name') || msg.includes('created_at') || !msg.includes('bio_link')) {
+          schemaCapabilities.profilesHasFullName = false;
+          schemaCapabilities.profilesHasCreatedAt = false;
+          delete basePayload.full_name;
+          delete basePayload.created_at;
+        }
         const retry = await supabase
           .from('profiles')
           .upsert(basePayload, { onConflict: 'id' });
@@ -1416,11 +1463,13 @@ export async function fetchUserProfileFromSupabase(params: {
           schemaCapabilities.profilesTableAvailable = false;
         } else if (data) {
           const uname = data.username || 'jatt_official';
+          const { cleanBio, bioLink } = extractBioAndMeta(data.bio, data.bio_link);
           return {
             id: String(data.id),
             name: data.full_name || data.display_name || uname,
             username: uname,
-            bio: data.bio || '',
+            bio: cleanBio,
+            bioLink,
             avatar:
               data.avatar_url ||
               'https://i.ibb.co/4RL7mmcB/Cinematic-Urban-Fashion-Poster.png',
@@ -1456,6 +1505,7 @@ export async function fetchUserProfileFromSupabase(params: {
             name: postRow.display_name || uname,
             username: uname,
             bio: 'Creator on Jatt VibeReels',
+            bioLink: '',
             avatar:
               postRow.avatar_url ||
               'https://i.ibb.co/4RL7mmcB/Cinematic-Urban-Fashion-Poster.png',
@@ -1478,6 +1528,7 @@ export async function fetchUserProfileFromSupabase(params: {
   if (localMatch) {
     return {
       ...localMatch,
+      bioLink: sanitizeBioLinkUrl(localMatch.bioLink || ''),
       profileViews: getProfileViewsForUsername(localMatch.username, localMatch.profileViews || 0),
     };
   }
@@ -1521,6 +1572,11 @@ export function buildCreatorChannelSummary(
   const resolvedBio = isOwn
     ? ownProfile.bio
     : remoteProfile?.bio || latestPost?.creator.bio || 'Sharing reels and vibes on Jatt VibeReels.';
+  const resolvedBioLink = sanitizeBioLinkUrl(
+    isOwn
+      ? ownProfile.bioLink || ''
+      : remoteProfile?.bioLink || latestPost?.creator.bioLink || ''
+  );
   const resolvedAvatar = isOwn
     ? ownProfile.avatar
     : remoteProfile?.avatar ||
@@ -1545,6 +1601,7 @@ export function buildCreatorChannelSummary(
     name: resolvedName,
     username: resolvedUsername,
     bio: resolvedBio,
+    bioLink: resolvedBioLink,
     avatar: resolvedAvatar,
     isVerified: isOwn ? true : Boolean(latestPost?.creator.isVerified),
     isFollowing,
@@ -1583,11 +1640,13 @@ export async function searchCreatorsDirectory(
         for (const row of data) {
           const uname = normalizeCreatorUsername(String(row.username || ''));
           if (!uname) continue;
+          const { cleanBio, bioLink } = extractBioAndMeta(row.bio, row.bio_link);
           remoteProfilesByUsername.set(uname, {
             id: String(row.id),
             name: row.display_name || uname,
             username: String(row.username || uname),
-            bio: row.bio || '',
+            bio: cleanBio,
+            bioLink,
             avatar:
               row.avatar_url ||
               `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(uname)}&backgroundColor=ec4899`,
@@ -2164,11 +2223,14 @@ export async function syncRegisteredUserToCloud(user: UserAccount): Promise<void
     `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(cleanUsername)}&backgroundColor=06b6d4`;
   const createdIso = user.createdAtIso || new Date().toISOString();
 
+  const safeBioLink = sanitizeBioLinkUrl(user.bioLink || '');
+
   saveLocalCreatorDirectoryEntry({
     id: user.id,
     name: safeFullName,
     username: cleanUsername,
     bio: user.bio || 'VibeReels Member',
+    bioLink: safeBioLink,
     avatar: safeAvatar,
     baseFollowers: 0,
     isVerified: user.role === 'creator' || user.role === 'admin',
@@ -2181,9 +2243,12 @@ export async function syncRegisteredUserToCloud(user: UserAccount): Promise<void
 
   // Encode contact & registration metadata safely so profiles table works without extra migrations
   const contactTag = [user.email || '', user.phone || ''].filter(Boolean).join(' · ');
+  const baseUserBio = user.bio || 'VibeReels Member';
+  const fallbackLinkTag =
+    !schemaCapabilities.profilesHasBioLink && safeBioLink ? ` [[BIO_LINK:${safeBioLink}]]` : '';
   const metaBio = contactTag
-    ? `${user.bio || 'VibeReels Member'} [[USER_META:${createdIso}|${contactTag}|${user.role}]]`
-    : user.bio || 'VibeReels Member';
+    ? `${baseUserBio}${fallbackLinkTag} [[USER_META:${createdIso}|${contactTag}|${user.role}]]`
+    : `${baseUserBio}${fallbackLinkTag}`;
 
   try {
     const payload: Record<string, unknown> = {
@@ -2194,6 +2259,9 @@ export async function syncRegisteredUserToCloud(user: UserAccount): Promise<void
       avatar_url: safeAvatar,
       updated_at: user.lastActiveAt || new Date().toISOString(),
     };
+    if (schemaCapabilities.profilesHasBioLink) {
+      payload.bio_link = safeBioLink;
+    }
     if (schemaCapabilities.profilesHasFullName) {
       payload.full_name = safeFullName;
     }
@@ -2205,11 +2273,23 @@ export async function syncRegisteredUserToCloud(user: UserAccount): Promise<void
       .from('profiles')
       .upsert(payload, { onConflict: 'id' });
 
-    if (error && isMissingProfileColumnError(error)) {
-      schemaCapabilities.profilesHasFullName = false;
-      schemaCapabilities.profilesHasCreatedAt = false;
-      delete payload.full_name;
-      delete payload.created_at;
+    let colRetries = 0;
+    while (error && isMissingProfileColumnError(error) && colRetries < 3) {
+      colRetries += 1;
+      const msg = (error.message || '').toLowerCase();
+      if (msg.includes('bio_link') || (!msg.includes('full_name') && !msg.includes('created_at'))) {
+        schemaCapabilities.profilesHasBioLink = false;
+        delete payload.bio_link;
+        if (safeBioLink && !String(payload.bio || '').includes('[[BIO_LINK:')) {
+          payload.bio = `${String(payload.bio || '')} [[BIO_LINK:${safeBioLink}]]`;
+        }
+      }
+      if (msg.includes('full_name') || msg.includes('created_at') || !msg.includes('bio_link')) {
+        schemaCapabilities.profilesHasFullName = false;
+        schemaCapabilities.profilesHasCreatedAt = false;
+        delete payload.full_name;
+        delete payload.created_at;
+      }
       const retry = await supabase
         .from('profiles')
         .upsert(payload, { onConflict: 'id' });
@@ -2242,7 +2322,7 @@ export async function fetchRegisteredUsersFromCloud(): Promise<UserAccount[]> {
     if (schemaCapabilities.profilesHasFullName && schemaCapabilities.profilesHasCreatedAt) {
       const res = await supabase
         .from('profiles')
-        .select('id, username, display_name, full_name, bio, avatar_url, created_at, updated_at')
+        .select('*')
         .order('updated_at', { ascending: false })
         .limit(200);
       rows = Array.isArray(res.data) ? (res.data as unknown as Record<string, unknown>[]) : [];
@@ -2264,7 +2344,7 @@ export async function fetchRegisteredUsersFromCloud(): Promise<UserAccount[]> {
     } else {
       const res = await supabase
         .from('profiles')
-        .select('id, username, display_name, bio, avatar_url, updated_at')
+        .select('*')
         .order('updated_at', { ascending: false })
         .limit(200);
       rows = Array.isArray(res.data) ? (res.data as unknown as Record<string, unknown>[]) : [];
@@ -2281,15 +2361,16 @@ export async function fetchRegisteredUsersFromCloud(): Promise<UserAccount[]> {
 
     return rows.map((row) => {
       const uname = String(row.username || 'user');
-      const rawBio = String(row.bio || '');
-      const metaMatch = rawBio.match(/\[\[USER_META:([^|\]]*)\|([^|\]]*)\|([^\]]*)\]\]/);
+      const { cleanBio, bioLink, userMetaMatch: metaMatch } = extractBioAndMeta(
+        row.bio,
+        row.bio_link
+      );
       const createdAtIso =
         (row.created_at ? String(row.created_at) : '') ||
         metaMatch?.[1] ||
         (row.updated_at ? String(row.updated_at) : undefined);
       const contactRaw = metaMatch?.[2] || '';
       const roleRaw = metaMatch?.[3] || 'user';
-      const cleanBio = rawBio.replace(/\[\[USER_META:[^\]]*\]\]/g, '').trim();
       const contactParts = contactRaw.split(' · ').map((s) => s.trim()).filter(Boolean);
       const emailPart = contactParts.find((c) => c.includes('@')) || `${uname}@vibereels.app`;
       const phonePart = contactParts.find((c) => !c.includes('@'));
@@ -2319,6 +2400,7 @@ export async function fetchRegisteredUsersFromCloud(): Promise<UserAccount[]> {
         lastActiveAt: row.updated_at ? String(row.updated_at) : createdAtIso,
         videosCount: 0,
         bio: cleanBio || 'VibeReels Member',
+        bioLink,
       };
     });
   } catch {

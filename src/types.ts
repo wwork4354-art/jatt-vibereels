@@ -52,6 +52,7 @@ export interface VideoPost {
     isVerified: boolean;
     isFollowing: boolean;
     bio?: string;
+    bioLink?: string;
   };
   stats: {
     views: number;
@@ -119,6 +120,7 @@ export interface UserAccount {
   isOnline?: boolean;
   videosCount: number;
   bio?: string;
+  bioLink?: string;
   passwordHash?: string;
 }
 
@@ -127,6 +129,7 @@ export interface CreatorProfileData {
   name: string;
   username: string;
   bio: string;
+  bioLink?: string;
   avatar: string;
   baseFollowers: number;
   followingCount?: number;
@@ -139,6 +142,7 @@ export interface CreatorChannelSummary {
   name: string;
   username: string;
   bio: string;
+  bioLink?: string;
   avatar: string;
   isVerified: boolean;
   isFollowing: boolean;

@@ -56,6 +56,7 @@ import {
   sanitizeText,
   sanitizeUsername,
   sanitizeSafeUrl,
+  sanitizeBioLinkUrl,
   validateSafeMediaFile,
   checkRateLimit,
   recordRateLimitEvent,
@@ -279,6 +280,7 @@ const getInitialCreatorProfile = (user: UserAccount | null): CreatorProfileData 
           name: parsed.name,
           username: parsed.username,
           bio: parsed.bio || '',
+          bioLink: sanitizeBioLinkUrl(parsed.bioLink || ''),
           avatar: parsed.avatar || 'https://i.ibb.co/4RL7mmcB/Cinematic-Urban-Fashion-Poster.png',
           baseFollowers:
             typeof parsed.baseFollowers === 'number' && parsed.baseFollowers !== 12400
@@ -296,6 +298,7 @@ const getInitialCreatorProfile = (user: UserAccount | null): CreatorProfileData 
     name: user?.name || 'Jatt Creator',
     username: user?.username || 'jatt_official',
     bio: user?.bio || 'Creating neon vibes & Punjabi reels on Jatt VibeReels.',
+    bioLink: sanitizeBioLinkUrl(user?.bioLink || ''),
     avatar: user?.avatar || 'https://i.ibb.co/4RL7mmcB/Cinematic-Urban-Fashion-Poster.png',
     baseFollowers: 0,
   };
@@ -772,6 +775,10 @@ export default function App() {
           name: cloudProfile.name || prev.name,
           username: cloudProfile.username || prev.username,
           bio: cloudProfile.bio || prev.bio,
+          bioLink:
+            cloudProfile.bioLink !== undefined
+              ? sanitizeBioLinkUrl(cloudProfile.bioLink || '')
+              : prev.bioLink || '',
           avatar: cloudProfile.avatar || prev.avatar,
         }));
       }
@@ -1046,11 +1053,13 @@ export default function App() {
   const handleUpdateCreatorProfile = useCallback(
     (updated: CreatorProfileData) => {
       const cleanUsername = sanitizeUsername(updated.username) || updated.username;
+      const cleanBioLink = sanitizeBioLinkUrl(updated.bioLink || '');
       const sanitizedProfile: CreatorProfileData = {
         ...updated,
         name: sanitizeText(updated.name, 60) || cleanUsername,
         username: cleanUsername,
         bio: sanitizeText(updated.bio, 250),
+        bioLink: cleanBioLink,
         avatar:
           sanitizeSafeUrl(updated.avatar) ||
           'https://i.ibb.co/4RL7mmcB/Cinematic-Urban-Fashion-Poster.png',
@@ -1072,6 +1081,7 @@ export default function App() {
           name: sanitizedProfile.name,
           username: sanitizedProfile.username,
           bio: sanitizedProfile.bio,
+          bioLink: sanitizedProfile.bioLink,
           avatar: sanitizedProfile.avatar,
           createdAtIso: currentUser.createdAtIso || nowIso,
           lastActiveAt: nowIso,
@@ -1111,6 +1121,7 @@ export default function App() {
                   name: sanitizedProfile.name,
                   username: sanitizedProfile.username,
                   bio: sanitizedProfile.bio,
+                  bioLink: sanitizedProfile.bioLink,
                   avatar: sanitizedProfile.avatar,
                   lastActiveAt: nowIso,
                   isOnline: true,
@@ -1134,6 +1145,7 @@ export default function App() {
             isOnline: true,
             videosCount: 0,
             bio: sanitizedProfile.bio || 'Creator on Jatt VibeReels',
+            bioLink: sanitizedProfile.bioLink,
           };
           updateUsers([...users, createdProfileUser]);
           void syncRegisteredUserToCloud(createdProfileUser);
@@ -1154,6 +1166,7 @@ export default function App() {
                   username: sanitizedProfile.username,
                   avatar: sanitizedProfile.avatar,
                   bio: sanitizedProfile.bio,
+                  bioLink: sanitizedProfile.bioLink,
                 },
               }
             : v
@@ -2483,6 +2496,7 @@ export default function App() {
           username: user.username,
           avatar: user.avatar || creatorProfile.avatar,
           bio: user.bio || creatorProfile.bio,
+          bioLink: sanitizeBioLinkUrl(user.bioLink || creatorProfile.bioLink || ''),
         };
         handleUpdateCreatorProfile(nextProfile);
       }

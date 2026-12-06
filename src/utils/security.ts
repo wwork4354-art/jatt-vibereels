@@ -160,6 +160,52 @@ export function sanitizeSafeUrl(
   return '';
 }
 
+/**
+ * Validates and normalizes user bio/website links (YouTube, Instagram, WhatsApp, personal sites).
+ * Automatically prepends https:// if missing while strictly restricting protocols to http: / https:.
+ */
+export function sanitizeBioLinkUrl(rawUrl: string, maxLen = 350): string {
+  if (typeof rawUrl !== 'string') return '';
+
+  const trimmed = rawUrl.replace(/[\x00-\x1F\x7F<>'"`]/g, '').trim();
+  if (!trimmed) return '';
+
+  const lower = trimmed.toLowerCase();
+  if (/^(?:javascript|vbscript|data|file|about|blob):/i.test(lower)) {
+    return '';
+  }
+
+  let candidate = trimmed;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(candidate)) {
+    candidate = `https://${candidate.replace(/^\/+/, '')}`;
+  } else if (!/^https?:\/\//i.test(candidate)) {
+    return '';
+  }
+
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return '';
+    }
+    const host = parsed.hostname;
+    if (!host || !host.includes('.') || host.startsWith('.') || host.endsWith('.')) {
+      return '';
+    }
+    parsed.username = '';
+    parsed.password = '';
+    const normalized = parsed.toString();
+    return normalized.length <= maxLen ? normalized : normalized.slice(0, maxLen);
+  } catch {
+    return '';
+  }
+}
+
+export function formatBioLinkDisplay(rawUrl: string): string {
+  const safe = sanitizeBioLinkUrl(rawUrl);
+  if (!safe) return '';
+  return safe.replace(/^https?:\/\/(?:www\.)?/i, '').replace(/\/+$/, '');
+}
+
 // =========================================================================
 // 2. Password Strength & Web Crypto Hashing
 // =========================================================================
