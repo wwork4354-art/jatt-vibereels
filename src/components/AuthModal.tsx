@@ -72,6 +72,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [adminPinInput, setAdminPinInput] = useState('');
   const [isAdminSignIn, setIsAdminSignIn] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [showAdminPin, setShowAdminPin] = useState(false);
 
   // Register Fields
   const [regName, setRegName] = useState('');
@@ -499,9 +500,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   onChange={(e) => {
                     const val = sanitizeInputLive(e.target.value, 120);
                     setUsernameInput(val);
-                    if (isTargetMainAdmin(val)) {
-                      setIsAdminSignIn(true);
-                    }
+                    setIsAdminSignIn(isTargetMainAdmin(val));
                   }}
                   placeholder="Enter @username, email or phone"
                   className="w-full bg-neutral-900 text-xs sm:text-sm text-white placeholder-neutral-500 pl-10 pr-3.5 py-2.5 rounded-xl border border-neutral-800 focus:outline-hidden focus:border-pink-500 focus:ring-1 focus:ring-pink-500/50 transition-all shadow-inner"
@@ -541,13 +540,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <Shield className="w-3.5 h-3.5" />
                   <span>Main Admin Security PIN</span>
                 </label>
-                <input
-                  type="password"
-                  value={adminPinInput}
-                  onChange={(e) => setAdminPinInput(e.target.value)}
-                  placeholder="Enter secret Admin PIN"
-                  className="w-full bg-neutral-950 text-xs text-white placeholder-neutral-500 px-3 py-2 rounded-lg border border-pink-500/40 focus:outline-hidden focus:border-pink-400"
-                />
+                <div className="relative">
+                  <input
+                    type={showAdminPin ? 'text' : 'password'}
+                    value={adminPinInput}
+                    onChange={(e) => setAdminPinInput(e.target.value)}
+                    placeholder="Enter secret Admin PIN"
+                    className="w-full bg-neutral-950 text-xs text-white placeholder-neutral-500 pl-3 pr-9 py-2 rounded-lg border border-pink-500/40 focus:outline-hidden focus:border-pink-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminPin((prev) => !prev)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-neutral-300"
+                    title={showAdminPin ? 'Hide Admin PIN' : 'Show Admin PIN'}
+                  >
+                    {showAdminPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
             )}
 

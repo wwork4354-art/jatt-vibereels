@@ -158,6 +158,45 @@ async function startServer() {
     });
   });
 
+  // Server-side Main Admin Security PIN verification (env override or salted SHA-256 digest)
+  const ADMIN_PIN_SALT_SERVER = 'jatt_vibereels_admin_pin_v1';
+  const DEFAULT_ADMIN_PIN_DIGEST_HEX =
+    '258fe27cec80ac1ebe6bcb4c6c1e0be037c34f08eb12ed9248ba108f178c08a2';
+
+  app.post('/api/admin/verify-pin', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const cleanPin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+    if (!cleanPin || cleanPin.length > 128) {
+      res.status(401).json({ valid: false });
+      return;
+    }
+
+    const inputDigest = crypto
+      .createHash('sha256')
+      .update(`${ADMIN_PIN_SALT_SERVER}:${cleanPin}`)
+      .digest('hex');
+
+    const envPin = (process.env.ADMIN_SECURITY_PIN || '').trim();
+    const expectedDigest = envPin
+      ? crypto
+          .createHash('sha256')
+          .update(`${ADMIN_PIN_SALT_SERVER}:${envPin}`)
+          .digest('hex')
+      : DEFAULT_ADMIN_PIN_DIGEST_HEX;
+
+    const inputBuf = Buffer.from(inputDigest, 'utf8');
+    const expectedBuf = Buffer.from(expectedDigest, 'utf8');
+    const valid =
+      inputBuf.length === expectedBuf.length && crypto.timingSafeEqual(inputBuf, expectedBuf);
+
+    if (!valid) {
+      res.status(401).json({ valid: false });
+      return;
+    }
+
+    res.json({ valid: true });
+  });
+
   // Dual-Mode AI Endpoint 1: AI Image Generation & Editing
   app.post('/api/ai/generate-image', async (req: Request, res: Response) => {
     try {

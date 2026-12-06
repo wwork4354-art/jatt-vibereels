@@ -466,18 +466,47 @@ export async function verifyPasswordAsync(
   return false;
 }
 
+const DEFAULT_ADMIN_PIN_DIGEST_HEX =
+  '258fe27cec80ac1ebe6bcb4c6c1e0be037c34f08eb12ed9248ba108f178c08a2';
+
 /**
- * Verifies the Master Admin Security PIN against BRAND_CONFIG.adminPin using constant-time SHA-256 comparison.
+ * Verifies the Master Admin Security PIN via the server endpoint (/api/admin/verify-pin)
+ * with constant-time salted SHA-256 digest verification fallback for offline/static previews.
  */
 export async function verifyAdminPinAsync(pinInput: string): Promise<boolean> {
   const cleanPin = (pinInput || '').trim();
-  const configuredPin = (BRAND_CONFIG.adminPin || '').trim();
-  if (!cleanPin || !configuredPin) return false;
-  const [computedInput, computedExpected] = await Promise.all([
-    sha256HexAsync(`${ADMIN_PIN_SALT}:${cleanPin}`),
-    sha256HexAsync(`${ADMIN_PIN_SALT}:${configuredPin}`),
-  ]);
-  return constantTimeEqual(computedInput, computedExpected);
+  if (!cleanPin) return false;
+
+  const configuredOverride = (BRAND_CONFIG.adminPin || '').trim();
+  if (configuredOverride) {
+    const [computedInput, computedExpected] = await Promise.all([
+      sha256HexAsync(`${ADMIN_PIN_SALT}:${cleanPin}`),
+      sha256HexAsync(`${ADMIN_PIN_SALT}:${configuredOverride}`),
+    ]);
+    return constantTimeEqual(computedInput, computedExpected);
+  }
+
+  if (typeof fetch === 'function') {
+    try {
+      const response = await fetch('/api/admin/verify-pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: cleanPin }),
+      });
+      if (response.ok) {
+        const payload = (await response.json()) as { valid?: boolean };
+        return payload.valid === true;
+      }
+      if (response.status === 401 || response.status === 403) {
+        return false;
+      }
+    } catch {
+      // Offline / static preview fallback below
+    }
+  }
+
+  const computedInput = await sha256HexAsync(`${ADMIN_PIN_SALT}:${cleanPin}`);
+  return constantTimeEqual(computedInput, DEFAULT_ADMIN_PIN_DIGEST_HEX);
 }
 
 function getStoredTrackerPinOverrideHash(): string {

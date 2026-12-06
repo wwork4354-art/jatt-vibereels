@@ -83,7 +83,7 @@ export const BRAND_CONFIG: BrandConfig = {
   brandBadge: 'Official',
   accentColor: '#ec4899',
   secondaryAccentColor: '#06b6d4',
-  adminPin: '942815',
+  adminPin: '',
   usersTrackerPin: '7860',
   accountTitle: 'JATT VibeReels Official',
   paymentNumber: '03214383976',
