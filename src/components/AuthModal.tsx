@@ -382,17 +382,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 overflow-y-auto animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/88 p-4 overflow-y-auto animate-in fade-in duration-200"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-neutral-950 border border-neutral-800 hover:border-pink-500/50 rounded-3xl p-5 sm:p-6 shadow-[0_0_50px_rgba(236,72,153,0.18)] transition-all duration-300 relative overflow-hidden my-auto"
+        className="w-full max-w-md bg-neutral-950 border border-neutral-800 hover:border-pink-500/50 rounded-3xl p-5 sm:p-6 transition-colors duration-200 relative overflow-hidden my-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Top ambient neon glowing streaks */}
+        {/* Top ambient neon glowing streak */}
         <div className="absolute top-0 left-1/4 right-1/4 h-[2px] bg-gradient-to-r from-transparent via-pink-500 to-transparent pointer-events-none" />
-        <div className="absolute -top-16 -right-16 w-36 h-36 bg-pink-500/15 rounded-full blur-2xl pointer-events-none" />
-        <div className="absolute -bottom-16 -left-16 w-36 h-36 bg-cyan-500/15 rounded-full blur-2xl pointer-events-none" />
 
         {/* Modal Header */}
         <div className="flex items-center justify-between pb-3.5 border-b border-neutral-800/80 relative z-10">

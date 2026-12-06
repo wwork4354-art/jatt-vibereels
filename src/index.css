@@ -25,6 +25,7 @@
   scroll-behavior: smooth;
   -webkit-overflow-scrolling: touch;
   transform: translate3d(0, 0, 0);
+  will-change: scroll-position, transform;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }
@@ -33,6 +34,7 @@
   scroll-snap-align: start;
   scroll-snap-stop: always;
   transform: translate3d(0, 0, 0);
+  will-change: transform;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   contain: layout style paint;
@@ -40,12 +42,14 @@
 
 .gpu-accelerated {
   transform: translate3d(0, 0, 0);
+  will-change: transform;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }
 
 .turbo-card {
   transform: translate3d(0, 0, 0);
+  will-change: transform;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   contain: layout style paint;
@@ -66,11 +70,10 @@ button:not([class*="animate-"]),
   -webkit-backface-visibility: hidden;
 }
 
-/* Zero heavy CSS inside scrolling feed & list cards (no backdrop-filter blur or complex shadows) */
-.snap-container *,
-.snap-item *,
-.turbo-card *,
-.cv-auto-card * {
+/* Strip expensive backdrop-filter blur and heavy shadows inside scrolling containers & overlays */
+*,
+*::before,
+*::after {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }

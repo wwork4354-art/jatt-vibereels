@@ -58,11 +58,11 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col justify-end bg-black/60 backdrop-blur-xs transition-opacity duration-200"
+      className="fixed inset-0 z-50 flex flex-col justify-end bg-black/85 transition-opacity duration-200"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg mx-auto bg-neutral-900 border-t border-neutral-800 rounded-t-3xl flex flex-col max-h-[75vh] min-h-[50vh] shadow-2xl overflow-hidden animate-in slide-in-from-bottom-6 duration-200"
+        className="w-full max-w-lg mx-auto bg-neutral-900 border-t border-neutral-800 rounded-t-3xl flex flex-col max-h-[75vh] min-h-[50vh] overflow-hidden animate-in slide-in-from-bottom-6 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Grab Handle */}

@@ -1,6 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Film, Image as ImageIcon } from 'lucide-react';
-import { optimizeThumbnailUrl } from '../utils/imageOptimize';
+import {
+  getCloudinaryVideoPosterUrl,
+  optimizeThumbnailUrl,
+  optimizeVideoStreamUrl,
+} from '../utils/imageOptimize';
 import {
   appendMediaTimeFragment,
   captureVideoFrameDataUrl,
@@ -32,8 +36,11 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
   disableVideoFallback = false,
 }) => {
   const isImagePost = mediaType === 'image';
+  const rawPosterSource = isImagePost
+    ? videoUrl
+    : posterUrl || getCloudinaryVideoPosterUrl(videoUrl, isRamSaverMode);
   const optimizedImageSrc = optimizeThumbnailUrl(
-    isImagePost ? videoUrl : posterUrl,
+    rawPosterSource,
     mode,
     isRamSaverMode
   );
@@ -103,7 +110,7 @@ export const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
     return (
       <video
         ref={previewVideoRef}
-        src={appendMediaTimeFragment(videoUrl, 0.5)}
+        src={appendMediaTimeFragment(optimizeVideoStreamUrl(videoUrl, isRamSaverMode), 0.5)}
         muted
         playsInline
         preload="metadata"

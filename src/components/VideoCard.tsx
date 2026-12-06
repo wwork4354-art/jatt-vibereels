@@ -34,7 +34,11 @@ import {
   saveVideoTimestamp,
 } from '../lib/playbackPersistence';
 import { useRamSaverMode } from '../lib/ramSaverMode';
-import { optimizeThumbnailUrl, optimizeVideoStreamUrl } from '../utils/imageOptimize';
+import {
+  getCloudinaryVideoPosterUrl,
+  optimizeThumbnailUrl,
+  optimizeVideoStreamUrl,
+} from '../utils/imageOptimize';
 import { VideoThumbnail } from './VideoThumbnail';
 import {
   captureVideoFrameDataUrl,
@@ -124,6 +128,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
   };
   const cardRootRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const nextVideoRef = useRef<HTMLVideoElement | null>(null);
   const bgAudioRef = useRef<HTMLAudioElement | null>(null);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
   const [isInViewport, setIsInViewport] = useState(isActive);
@@ -154,6 +159,8 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
   );
   const [hasFirstFrame, setHasFirstFrame] = useState(false);
   const effectiveVideoUrl = optimizeVideoStreamUrl(video.videoUrl, isRamSaverMode);
+  const effectiveAudioUrl = optimizeVideoStreamUrl(video.sound.audioUrl, isRamSaverMode);
+  const effectiveCreatorAvatar = optimizeThumbnailUrl(video.creator.avatar, 'grid', isRamSaverMode);
   const isDownloadAllowed = video.allowDownload !== false;
 
   const isOwnPost = Boolean(
@@ -372,8 +379,9 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
       visibilityResumeTimeRef.current = 0;
       saveVideoTimestamp(video.id, 0, false);
       el.preload = 'none';
-      if (el.hasAttribute('src')) {
+      if (el.hasAttribute('src') || el.src) {
         el.removeAttribute('src');
+        el.src = '';
         try {
           el.load();
         } catch {
@@ -551,17 +559,30 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
     originalVol,
   ]);
 
-  // Clean up decoder & audio on unmount
+  // Clean up decoder, next-preload element & audio on unmount so 3GB phones never leak memory
   useEffect(() => {
+    const preloaderEl = nextVideoRef.current;
     return () => {
       if (videoRef.current) {
         if (isActive && videoRef.current.currentTime > 0.2) {
           saveVideoTimestamp(video.id, videoRef.current.currentTime, !videoRef.current.paused);
         }
         videoRef.current.pause();
+        videoRef.current.muted = true;
         videoRef.current.removeAttribute('src');
+        videoRef.current.src = '';
         try {
           videoRef.current.load();
+        } catch {
+          // ignore
+        }
+      }
+      if (preloaderEl) {
+        preloaderEl.pause();
+        preloaderEl.removeAttribute('src');
+        preloaderEl.src = '';
+        try {
+          preloaderEl.load();
         } catch {
           // ignore
         }
@@ -836,7 +857,9 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
     isRamSaverMode ? 'grid' : 'hero',
     isRamSaverMode
   );
-  const effectivePoster = cachedThumb || optimizedPoster;
+  const cloudinaryVideoPoster =
+    video.mediaType !== 'image' ? getCloudinaryVideoPosterUrl(video.videoUrl, isRamSaverMode) : '';
+  const effectivePoster = cachedThumb || optimizedPoster || cloudinaryVideoPoster;
 
   // Strict virtualization: unmount video DOM completely for off-screen cards outside [active-1 .. active+1]
   if (!isNearViewport && !isActive && !isNext) {
@@ -887,7 +910,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
       {hasExternalAudio && canPlayMediaNow && (
         <audio
           ref={bgAudioRef}
-          src={video.sound.audioUrl}
+          src={effectiveAudioUrl}
           loop
           playsInline
           crossOrigin="anonymous"
@@ -906,12 +929,12 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
           <div
             className={
               isLandscape
-                ? 'relative w-full max-w-4xl aspect-video mx-auto rounded-none sm:rounded-2xl overflow-hidden bg-black shadow-2xl border border-neutral-800/60 flex items-center justify-center gpu-accelerated'
-                : 'relative w-full h-full sm:max-w-[440px] mx-auto flex items-center justify-center gpu-accelerated'
+                ? 'relative w-full max-w-4xl aspect-video mx-auto rounded-none sm:rounded-2xl overflow-hidden bg-black border border-neutral-800/60 flex items-center justify-center [transform:translate3d(0,0,0)]'
+                : 'relative w-full h-full sm:max-w-[440px] mx-auto flex items-center justify-center [transform:translate3d(0,0,0)]'
             }
           >
             <img
-              src={video.videoUrl}
+              src={effectiveVideoUrl}
               alt={video.title}
               loading="lazy"
               decoding="async"
@@ -925,8 +948,8 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                   setIsLandscape(true);
                 }
               }}
-              className={`w-full h-full object-contain gpu-accelerated select-none [-webkit-touch-callout:none] transition-all duration-200 ${
-                shouldShieldMedia ? 'blur-2xl brightness-0' : ''
+              className={`w-full h-full object-contain gpu-accelerated select-none [-webkit-touch-callout:none] transition-opacity duration-150 ${
+                shouldShieldMedia ? 'opacity-0' : ''
               }`}
             />
             {!isDownloadAllowed && (
@@ -1055,6 +1078,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                 />
                 {isNext && !isActive && effectiveVideoUrl && (
                   <video
+                    ref={nextVideoRef}
                     src={effectiveVideoUrl}
                     preload="metadata"
                     muted
@@ -1107,7 +1131,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                 NO SCREENSHOT · NO SCREEN RECORDING · JATT VIBEREELS
               </span>
             </div>
-            <div className="relative z-10 max-w-xs w-full rounded-2xl bg-neutral-950/95 border border-rose-500/50 p-5 shadow-2xl space-y-3">
+            <div className="relative z-10 max-w-xs w-full rounded-2xl bg-neutral-950 border border-rose-500/50 p-5 space-y-3">
               <div className="w-12 h-12 rounded-full bg-rose-500/20 border border-rose-400/50 text-rose-400 flex items-center justify-center mx-auto">
                 <ShieldAlert className="w-6 h-6" />
               </div>
@@ -1123,7 +1147,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                   e.stopPropagation();
                   setIsCaptureShieldActive(false);
                 }}
-                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-pink-600 to-rose-600 hover:brightness-110 text-white text-xs font-black shadow-lg cursor-pointer"
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-pink-600 to-rose-600 hover:brightness-110 text-white text-xs font-black cursor-pointer"
               >
                 Resume Watching
               </button>
@@ -1133,7 +1157,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
 
         {/* Play/Pause Animated Center Icon */}
         {showPlayIcon && (
-          <div className="absolute z-30 pointer-events-none w-20 h-20 rounded-full bg-neutral-950/85 border border-white/20 flex items-center justify-center text-white scale-110 transition-transform duration-200 animate-in zoom-in-50 [transform:translateZ(0)]">
+          <div className="absolute z-30 pointer-events-none w-20 h-20 rounded-full bg-neutral-950/85 border border-white/20 flex items-center justify-center text-white scale-110 transition-transform duration-150 [transform:translate3d(0,0,0)]">
             {isPlaying ? (
               <Play className="w-10 h-10 fill-white translate-x-1" />
             ) : (
@@ -1151,9 +1175,9 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
               top: `${h.y}px`,
               transform: `translate3d(-50%, -50%, 0) rotate(${h.rotation}deg)`,
             }}
-            className="absolute z-40 pointer-events-none animate-in fade-in zoom-in-150 duration-500 ease-out flex items-center justify-center text-rose-500 filter drop-shadow-lg [transform:translateZ(0)]"
+            className="absolute z-40 pointer-events-none duration-300 ease-out flex items-center justify-center text-rose-500 [transform:translate3d(0,0,0)]"
           >
-            <Heart className="w-24 h-24 fill-rose-500 text-rose-500 stroke-2 animate-bounce" />
+            <Heart className="w-24 h-24 fill-rose-500 text-rose-500 stroke-2" />
           </div>
         ))}
       </div>
@@ -1400,7 +1424,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
           }}
         >
           <div
-            className="w-full max-w-xs bg-neutral-950 border border-rose-500/45 rounded-2xl p-5 shadow-2xl space-y-4 text-center"
+            className="w-full max-w-xs bg-neutral-950 border border-rose-500/45 rounded-2xl p-5 space-y-4 text-center"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="w-11 h-11 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-400 flex items-center justify-center mx-auto">
@@ -1445,7 +1469,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
           }}
         >
           <div
-            className="w-full max-w-xs bg-neutral-950 border border-amber-500/50 rounded-2xl p-5 shadow-2xl space-y-4 text-center"
+            className="w-full max-w-xs bg-neutral-950 border border-amber-500/50 rounded-2xl p-5 space-y-4 text-center"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="w-12 h-12 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-400 flex items-center justify-center mx-auto">
@@ -1460,7 +1484,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
             <button
               type="button"
               onClick={() => setIsDownloadBlockedOpen(false)}
-              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-rose-600 hover:brightness-110 text-white text-xs font-black shadow-lg cursor-pointer"
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-rose-600 hover:brightness-110 text-white text-xs font-black cursor-pointer"
             >
               OK, Got It
             </button>
@@ -1490,7 +1514,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
             title={`Open @${video.creator.username} channel`}
           >
             <img
-              src={video.creator.avatar}
+              src={effectiveCreatorAvatar}
               alt={video.creator.name}
               loading="lazy"
               decoding="async"
@@ -1926,7 +1950,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                 style={{
                   left: `${Math.max(12, Math.min(88, scrubHoverPercent ?? progressPercent))}%`,
                 }}
-                className=" -translate-x-1/2 -top-8 absolute px-3 py-1 rounded-full bg-neutral-950/95 border border-pink-500/60 text-white text-xs font-black tracking-wider tabular-nums shadow-xl whitespace-nowrap pointer-events-none z-40"
+                className=" -translate-x-1/2 -top-8 absolute px-3 py-1 rounded-full bg-neutral-950/95 border border-pink-500/60 text-white text-xs font-black tracking-wider tabular-nums whitespace-nowrap pointer-events-none z-40"
               >
                 <span className="text-pink-400">{formatTime(currentTime)}</span>
                 <span className="text-neutral-500 mx-1">/</span>
@@ -1937,7 +1961,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
             <div
               className={`relative w-full rounded-full transition-all duration-100 ${
                 isScrubbing
-                  ? 'h-2 bg-white/35 shadow-[0_0_12px_rgba(236,72,153,0.45)]'
+                  ? 'h-2 bg-white/35'
                   : 'h-1 bg-white/25 group-hover:h-1.5'
               }`}
             >
@@ -1946,7 +1970,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                 className="h-full bg-gradient-to-r from-pink-500 via-rose-500 to-cyan-400 rounded-full relative"
               >
                 <div
-                  className={`absolute right-0 top-1/2 translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-lg ring-2 ring-pink-500 transition-transform ${
+                  className={`absolute right-0 top-1/2 translate-x-1/2 -translate-y-1/2 rounded-full bg-white ring-2 ring-pink-500 transition-transform ${
                     isScrubbing
                       ? 'w-4 h-4 scale-110 opacity-100'
                       : 'w-2.5 h-2.5 opacity-0 group-hover:opacity-100'

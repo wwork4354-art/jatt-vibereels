@@ -482,7 +482,7 @@ const MobileNavigationComponent: React.FC<MobileNavigationProps> = ({
 
       {/* Mobile Expandable Top Creator ID & Name Search Bar */}
       {isMobileSearchOpen && (
-        <div className="lg:hidden fixed top-[calc(6.05rem+env(safe-area-inset-top))] left-0 right-0 z-40 bg-neutral-950/98 border-b border-neutral-800 p-3 shadow-2xl space-y-2.5 animate-in fade-in slide-in-from-top-2 duration-150">
+        <div className="lg:hidden fixed top-[calc(6.05rem+env(safe-area-inset-top))] left-0 right-0 z-40 bg-neutral-950/98 border-b border-neutral-800 p-3 space-y-2.5 animate-in fade-in slide-in-from-top-2 duration-150">
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 text-cyan-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -825,7 +825,7 @@ const MobileNavigationComponent: React.FC<MobileNavigationProps> = ({
           onClick={() => setIsMobileProfileOpen(false)}
         >
           <div
-            className="w-full max-w-sm bg-neutral-950 border border-neutral-800 rounded-3xl p-5 shadow-2xl space-y-4 animate-in slide-in-from-bottom-4 duration-200"
+            className="w-full max-w-sm bg-neutral-950 border border-neutral-800 rounded-3xl p-5 space-y-4 animate-in slide-in-from-bottom-4 duration-200"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
@@ -932,7 +932,7 @@ const MobileNavigationComponent: React.FC<MobileNavigationProps> = ({
           onClick={() => setIsUploadSheetOpen(false)}
         >
           <div
-            className="w-full max-w-sm bg-neutral-950 border border-neutral-800 rounded-3xl p-5 shadow-2xl space-y-4 animate-in slide-in-from-bottom-5 duration-150 pb-safe [transform:translateZ(0)]"
+            className="w-full max-w-sm bg-neutral-950 border border-neutral-800 rounded-3xl p-5 space-y-4 animate-in slide-in-from-bottom-5 duration-150 pb-safe [transform:translateZ(0)]"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Sheet Handle & Header */}

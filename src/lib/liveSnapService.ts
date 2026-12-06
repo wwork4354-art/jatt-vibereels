@@ -247,7 +247,7 @@ export async function publishLiveStory(params: {
   const isDeviceOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
 
   if (params.mediaBlob) {
-    if (isSupabaseConfigured && isDeviceOnline) {
+    if (isDeviceOnline) {
       const ext =
         params.mediaType === 'image'
           ? 'jpg'
@@ -500,7 +500,7 @@ export async function sendDirectSnap(params: {
   const isDeviceOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
 
   if (params.mediaBlob) {
-    if (isSupabaseConfigured && isDeviceOnline) {
+    if (isDeviceOnline) {
       const ext =
         params.mediaType === 'image'
           ? 'jpg'

@@ -1143,10 +1143,10 @@ export const LudoGameView: React.FC<LudoGameViewProps> = ({ onBackToFeed, onShow
 
               {/* Celebratory Winner Overlay */}
               {screen === 'GAME_OVER' && winner && (
-                <div className="absolute inset-0 z-40 bg-black/82 backdrop-blur-sm flex flex-col items-center justify-center p-5 text-center space-y-4">
+                <div className="absolute inset-0 z-40 bg-black/88 flex flex-col items-center justify-center p-5 text-center space-y-4">
                   <div
                     style={{ borderColor: COLOR_META[winner.color].bgHex }}
-                    className="w-16 h-16 rounded-2xl bg-neutral-900 border-2 flex items-center justify-center shadow-xl"
+                    className="w-16 h-16 rounded-2xl bg-neutral-900 border-2 flex items-center justify-center"
                   >
                     <Trophy
                       style={{ color: COLOR_META[winner.color].bgHex }}

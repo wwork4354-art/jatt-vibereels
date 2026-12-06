@@ -19,7 +19,7 @@ import {
 import { LiveStoryItem, DirectSnapRecipient } from '../types';
 import { isStoryActive } from '../lib/liveSnapService';
 import { normalizeCreatorUsername } from '../lib/supabaseService';
-import { optimizeThumbnailUrl } from '../utils/imageOptimize';
+import { optimizeThumbnailUrl, optimizeVideoStreamUrl } from '../utils/imageOptimize';
 
 interface LiveStoriesBarProps {
   stories: LiveStoryItem[];
@@ -408,7 +408,7 @@ const LiveStoriesBarComponent: React.FC<LiveStoriesBarProps> = ({
             <span
               className={`w-1.5 h-1.5 rounded-full ${
                 unreadDirectSnapsCount > 0 || hasUnviewedStories
-                  ? 'bg-pink-500 animate-pulse shadow-[0_0_6px_rgba(236,72,153,0.9)]'
+                  ? 'bg-pink-500 animate-pulse'
                   : 'bg-amber-400/80'
               }`}
             />
@@ -465,7 +465,7 @@ const LiveStoriesBarComponent: React.FC<LiveStoriesBarProps> = ({
             : 'transform 340ms cubic-bezier(0.22, 1.15, 0.36, 1)',
         }}
         aria-hidden={!isExpanded && !isActivelyDragging}
-        className={`absolute top-0 inset-x-0 z-30 bg-neutral-950/95 border-b border-neutral-800/90 shadow-2xl shadow-black/70 ${
+        className={`absolute top-0 inset-x-0 z-30 bg-neutral-950/95 border-b border-neutral-800/90 ${
           isExpanded || isActivelyDragging ? 'pointer-events-auto' : 'pointer-events-none'
         }`}
       >
@@ -539,7 +539,7 @@ const LiveStoriesBarComponent: React.FC<LiveStoriesBarProps> = ({
                 <div
                   className={`relative w-12 h-12 rounded-full p-[2.5px] transition-transform group-active:scale-95 ${
                     group.hasUnviewed
-                      ? 'bg-gradient-to-tr from-amber-400 via-pink-500 to-fuchsia-600 shadow-lg shadow-pink-500/30'
+                      ? 'bg-gradient-to-tr from-amber-400 via-pink-500 to-fuchsia-600'
                       : 'bg-neutral-700'
                   }`}
                 >
@@ -626,7 +626,7 @@ const LiveStoriesBarComponent: React.FC<LiveStoriesBarProps> = ({
             <div className="absolute top-6 left-3 right-3 z-30 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 <img
-                  src={activeGroup.avatarUrl}
+                  src={optimizeThumbnailUrl(activeGroup.avatarUrl, 'grid')}
                   alt={activeGroup.displayName}
                   loading="lazy"
                   decoding="async"
@@ -704,7 +704,7 @@ const LiveStoriesBarComponent: React.FC<LiveStoriesBarProps> = ({
             <div className="flex-1 w-full h-full bg-black flex items-center justify-center relative">
               {activeStory.mediaType === 'image' ? (
                 <img
-                  src={activeStory.mediaUrl}
+                  src={optimizeThumbnailUrl(activeStory.mediaUrl, 'hero')}
                   alt={activeStory.caption || 'Live Story'}
                   loading="lazy"
                   decoding="async"
@@ -714,7 +714,7 @@ const LiveStoriesBarComponent: React.FC<LiveStoriesBarProps> = ({
                 <video
                   ref={videoRef}
                   key={activeStory.id}
-                  src={activeStory.mediaUrl}
+                  src={optimizeVideoStreamUrl(activeStory.mediaUrl)}
                   autoPlay
                   playsInline
                   muted={isMuted}
@@ -768,7 +768,7 @@ const LiveStoriesBarComponent: React.FC<LiveStoriesBarProps> = ({
                       setViewerGroupIdx(null);
                       onReplyWithSnap(recipient);
                     }}
-                    className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-400 via-pink-500 to-fuchsia-600 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg cursor-pointer active:scale-98"
+                    className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-400 via-pink-500 to-fuchsia-600 text-white font-black text-xs flex items-center justify-center gap-2 cursor-pointer active:scale-98"
                   >
                     <Camera className="w-4 h-4" />
                     <span>Reply to @{activeGroup.username} with Live Snap</span>

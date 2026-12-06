@@ -531,7 +531,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/88 p-3 sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
       {/* Hidden audio preview element for picked MP3/M4A files */}
@@ -543,7 +543,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       />
 
       <div
-        className="w-full max-w-xl bg-neutral-900 border border-neutral-800 rounded-2xl p-5 sm:p-6 shadow-2xl animate-in fade-in duration-150 my-auto max-h-[92vh] overflow-y-auto no-scrollbar"
+        className="w-full max-w-xl bg-neutral-900 border border-neutral-800 rounded-2xl p-5 sm:p-6 animate-in fade-in duration-150 my-auto max-h-[92vh] overflow-y-auto no-scrollbar"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}

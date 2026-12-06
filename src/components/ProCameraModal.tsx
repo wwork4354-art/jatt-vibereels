@@ -39,7 +39,6 @@ import {
   DirectSnapRecipient,
 } from '../types';
 import { soundEngine } from '../utils/soundEngine';
-import { isSupabaseConfigured } from '../lib/supabase';
 import {
   uploadMediaToReelsBucket,
   createGlobalPostInSupabase,
@@ -1841,12 +1840,12 @@ export const ProCameraModal: React.FC<ProCameraModalProps> = ({
     setIsPublishing(false);
     onClose();
 
-    // Sync to Supabase Storage + DB in background without interrupting playback
+    // Upload media directly to Cloudinary & sync secure_url to Supabase DB in background
     const isDeviceOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
     void (async () => {
       try {
         let finalMediaUrl = instantMediaUrl;
-        if (capturedBlob && isSupabaseConfigured && isDeviceOnline) {
+        if (capturedBlob && isDeviceOnline) {
           const ext =
             recordedMediaType === 'image'
               ? 'jpg'

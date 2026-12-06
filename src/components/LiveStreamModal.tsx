@@ -21,7 +21,7 @@ export const LiveStreamModal: React.FC<LiveStreamModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 backdrop-blur-md overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 overflow-hidden">
       <button
         type="button"
         onClick={onClose}

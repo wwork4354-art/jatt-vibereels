@@ -1719,11 +1719,7 @@ export const LiveStreamMainView: React.FC<LiveStreamMainViewProps> = ({
         </button>
 
         {/* Room Indicator / Stage Switcher (`< Jatt VibeReels Stage >`) */}
-        <div
-          className={`flex items-center gap-1 bg-neutral-900/85 px-2 py-1 rounded-full border border-neutral-800 ${
-            isRamSaverMode ? '' : 'backdrop-blur-md'
-          } min-w-0`}
-        >
+        <div className="flex items-center gap-1 bg-neutral-900/92 px-2 py-1 rounded-full border border-neutral-800 min-w-0">
           {!isHostingLive && roomSwitcherEntries.length > 1 && (
             <button
               type="button"
@@ -2415,7 +2411,7 @@ export const LiveStreamMainView: React.FC<LiveStreamMainViewProps> = ({
                 </div>
               )}
 
-              <div className="flex items-center justify-between gap-1.5 flex-wrap bg-neutral-900/80 border border-neutral-800 rounded-xl p-1.5 backdrop-blur-md">
+              <div className="flex items-center justify-between gap-1.5 flex-wrap bg-neutral-900/90 border border-neutral-800 rounded-xl p-1.5">
                 <div className="flex items-center gap-1 flex-wrap">
                   <button
                     type="button"
@@ -2512,7 +2508,7 @@ export const LiveStreamMainView: React.FC<LiveStreamMainViewProps> = ({
                 {chatMessages.map((msg) => (
                   <div
                     key={msg.id}
-                    className={`inline-flex items-start gap-1 p-1 rounded-lg backdrop-blur-xs max-w-[92%] shadow-xs ${
+                    className={`inline-flex items-start gap-1 p-1 rounded-lg max-w-[92%] ${
                       msg.isSystem
                         ? 'bg-neutral-900/80 border border-neutral-700/80 text-neutral-300 text-[10px]'
                         : msg.isGift

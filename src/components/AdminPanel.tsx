@@ -195,11 +195,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   if (!isMainAdminAccount(currentUser)) {
     return (
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
         onClick={onClose}
       >
         <div
-          className="w-full max-w-sm bg-neutral-950 border border-rose-500/40 rounded-3xl p-6 text-center space-y-4 shadow-2xl"
+          className="w-full max-w-sm bg-neutral-950 border border-rose-500/40 rounded-3xl p-6 text-center space-y-4"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-400 flex items-center justify-center mx-auto">
@@ -274,11 +274,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
     return (
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md p-4"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/92 p-4"
         onClick={onClose}
       >
         <div
-          className="w-full max-w-sm bg-neutral-950 border border-pink-500/40 rounded-3xl p-6 space-y-4 shadow-[0_0_50px_rgba(236,72,153,0.2)]"
+          className="w-full max-w-sm bg-neutral-950 border border-pink-500/40 rounded-3xl p-6 space-y-4"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-center justify-between">
@@ -539,8 +539,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-3 sm:p-6 overflow-y-auto">
-      <div className="w-full max-w-6xl bg-neutral-900 border border-neutral-800 rounded-3xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-3 sm:p-6 overflow-y-auto">
+      <div className="w-full max-w-6xl bg-neutral-900 border border-neutral-800 rounded-3xl flex flex-col max-h-[92vh] overflow-hidden animate-in fade-in duration-150">
         {/* Top Header */}
         <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-neutral-800/80 bg-neutral-950/70 gap-3">
           <div className="flex items-center gap-3 min-w-0">

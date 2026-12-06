@@ -12,6 +12,7 @@ import {
 import { searchAudioLibrary } from '../data/audioLibrary';
 import { removeOfflineSavedPost } from './offlineMediaStore';
 import { sanitizeText, sanitizeUsername, sanitizeSafeUrl } from '../utils/security';
+import { uploadMediaToCloudinary } from './cloudinaryService';
 
 export const USER_PROFILE_ID_KEY = 'jatt_user_profile_id';
 export const LIKED_POST_IDS_KEY = 'jatt_liked_post_ids';
@@ -681,47 +682,14 @@ export function mapSupabaseRowToVideoPost(
 }
 
 // =========================================================================
-// Supabase Storage & Posts CRUD
+// Cloudinary Media Upload & Supabase DB Posts CRUD
 // =========================================================================
 export async function uploadMediaToReelsBucket(
   fileOrBlob: File | Blob,
   folder: 'posts' | 'avatars' | 'audio',
   filenameHint?: string
 ): Promise<string | null> {
-  if (!supabase || !isSupabaseConfigured) {
-    return null;
-  }
-
-  try {
-    const rawExt = filenameHint?.split('.').pop()?.toLowerCase();
-    const mimeExt = fileOrBlob.type?.split('/').pop()?.split('+')[0]?.toLowerCase();
-    const ext =
-      rawExt || mimeExt || (folder === 'avatars' ? 'jpg' : folder === 'audio' ? 'mp3' : 'mp4');
-    const cleanRandom = Math.random().toString(36).slice(2, 8);
-    const filePath = `${folder}/${Date.now()}-${cleanRandom}.${ext}`;
-
-    const { error } = await supabase.storage
-      .from(REELS_MEDIA_BUCKET)
-      .upload(filePath, fileOrBlob, {
-        cacheControl: '3600',
-        upsert: true,
-        contentType: fileOrBlob.type || undefined,
-      });
-
-    if (error) {
-      console.warn('Supabase storage upload error:', error.message);
-      return null;
-    }
-
-    const { data } = supabase.storage
-      .from(REELS_MEDIA_BUCKET)
-      .getPublicUrl(filePath);
-
-    return data?.publicUrl || null;
-  } catch (err) {
-    console.warn('Supabase storage upload failed:', err);
-    return null;
-  }
+  return uploadMediaToCloudinary(fileOrBlob, folder, filenameHint);
 }
 
 export async function fetchGlobalPosts(

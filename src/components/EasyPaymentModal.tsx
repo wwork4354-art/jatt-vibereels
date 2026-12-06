@@ -104,11 +104,11 @@ export const EasyPaymentModal: React.FC<EasyPaymentModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-70 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-md p-0 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-70 flex items-end sm:items-center justify-center bg-black/90 p-0 sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl bg-neutral-950 border border-neutral-800 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[94dvh]"
+        className="w-full max-w-xl bg-neutral-950 border border-neutral-800 rounded-t-3xl sm:rounded-3xl overflow-hidden flex flex-col max-h-[94dvh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}

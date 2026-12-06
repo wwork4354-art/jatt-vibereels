@@ -48,7 +48,7 @@ import {
   pauseAndMuteAllActiveMedia,
   registerGlobalMediaLifecycleListeners,
 } from './utils/mediaLifecycle';
-import { compressImageFile } from './utils/imageOptimize';
+import { compressImageFile, optimizeThumbnailUrl } from './utils/imageOptimize';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import {
   touchSessionActivity,
@@ -160,24 +160,9 @@ const LudoGameView = lazy(() =>
 );
 
 const LazyTabFallback = () => (
-  <div className="w-full h-full bg-neutral-950 p-4 sm:p-6 flex flex-col gap-4 overflow-hidden">
-    <div className="flex items-center justify-between gap-3">
-      <div className="h-9 w-44 rounded-xl bg-neutral-900 animate-pulse" />
-      <div className="h-9 w-28 rounded-xl bg-neutral-900 animate-pulse" />
-    </div>
-    <div className="h-11 w-full rounded-xl bg-neutral-900 animate-pulse" />
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 flex-1">
-      {[0, 1, 2, 3, 4, 5].map((i) => (
-        <div
-          key={i}
-          className="rounded-2xl bg-neutral-900/90 border border-neutral-800/80 p-4 space-y-3 animate-pulse"
-        >
-          <div className="w-full aspect-video rounded-xl bg-neutral-800/80" />
-          <div className="h-4 w-3/4 rounded-md bg-neutral-800" />
-          <div className="h-3 w-1/2 rounded-md bg-neutral-800/70" />
-        </div>
-      ))}
-    </div>
+  <div className="w-full h-full bg-neutral-950 p-4 flex flex-col items-center justify-center gap-3 [transform:translate3d(0,0,0)]">
+    <div className="w-9 h-9 rounded-full border-2 border-neutral-800 border-t-pink-500 animate-spin" />
+    <span className="text-xs font-bold text-neutral-400">Loading...</span>
   </div>
 );
 
@@ -592,11 +577,27 @@ export default function App() {
     lastDeltaY: number;
   } | null>(null);
   const videosRef = useRef<VideoPost[]>(videos);
+  const activityEventsRef = useRef<ActivityEvent[]>(activityEvents);
+  const activeIndexRef = useRef<number>(activeIndex);
+  const scrollRafRef = useRef<number | null>(null);
   const expectedVideoIdRef = useRef<string>(savedInitialPlayback?.videoId || '');
   const needsScrollSyncRef = useRef<boolean>(activeIndex > 0);
   useEffect(() => {
     videosRef.current = videos;
   }, [videos]);
+  useEffect(() => {
+    activityEventsRef.current = activityEvents;
+  }, [activityEvents]);
+  useEffect(() => {
+    activeIndexRef.current = activeIndex;
+  }, [activeIndex]);
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (currentTab !== 'foryou' && currentTab !== 'following') {
@@ -1210,6 +1211,10 @@ export default function App() {
     () => filterFeedVideos(videos, currentTab, selectedTag),
     [videos, currentTab, selectedTag]
   );
+  const displayedVideosRef = useRef<VideoPost[]>(displayedVideos);
+  useEffect(() => {
+    displayedVideosRef.current = displayedVideos;
+  }, [displayedVideos]);
 
   // Keep currently watched video aligned if cloud/offline hydration prepends new posts
   useEffect(() => {
@@ -1281,23 +1286,29 @@ export default function App() {
     [displayedVideos]
   );
 
-  // Track active index on scroll & auto-hide Live Stories bar when scrolling down
+  // Track active index on scroll (rAF throttled) & auto-hide Live Stories bar when scrolling down
   const handleScroll = useCallback(() => {
-    if (!containerRef.current) return;
-    const { scrollTop, clientHeight } = containerRef.current;
-    if (clientHeight === 0) return;
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const el = containerRef.current;
+      if (!el) return;
+      const { scrollTop, clientHeight } = el;
+      if (clientHeight === 0) return;
 
-    if (scrollTop > lastFeedScrollTopRef.current + 6) {
-      setIsStoriesBarOpen((prev) => (prev ? false : prev));
-    }
-    lastFeedScrollTopRef.current = scrollTop;
+      if (scrollTop > lastFeedScrollTopRef.current + 6) {
+        setIsStoriesBarOpen((prev) => (prev ? false : prev));
+      }
+      lastFeedScrollTopRef.current = scrollTop;
 
-    const newIndex = Math.round(scrollTop / clientHeight);
-    if (newIndex !== activeIndex && newIndex >= 0 && newIndex < displayedVideos.length) {
-      expectedVideoIdRef.current = displayedVideos[newIndex]?.id || '';
-      setActiveIndex(newIndex);
-    }
-  }, [activeIndex, displayedVideos]);
+      const list = displayedVideosRef.current;
+      const newIndex = Math.round(scrollTop / clientHeight);
+      if (newIndex !== activeIndexRef.current && newIndex >= 0 && newIndex < list.length) {
+        expectedVideoIdRef.current = list[newIndex]?.id || '';
+        setActiveIndex(newIndex);
+      }
+    });
+  }, []);
 
   const feedWindowStart = Math.max(0, activeIndex - 1);
   const feedWindowEnd = Math.min(displayedVideos.length - 1, activeIndex + 1);
@@ -1888,7 +1899,7 @@ export default function App() {
         showToast(`Unfollowed @${cleanTarget}`);
       }
     },
-    [activityEvents, getActiveActor, showToast]
+    [getActiveActor, showToast]
   );
 
   // Remove mutual friend cleanly from both sides of the local social graph
@@ -1899,7 +1910,7 @@ export default function App() {
       if (!cleanTarget) return;
 
       const actor = getActiveActor();
-      removeFriendInSocialGraph(actor.actorUsername, cleanTarget, activityEvents);
+      removeFriendInSocialGraph(actor.actorUsername, cleanTarget, activityEventsRef.current);
       setFollowGraphVersion((prev) => prev + 1);
 
       setVideos((prev) =>
@@ -1918,7 +1929,7 @@ export default function App() {
       );
       showToast(`Removed @${cleanTarget} from Friends`);
     },
-    [activityEvents, getActiveActor, showToast]
+    [getActiveActor, showToast]
   );
 
   const handleOpenCreatorProfile = useCallback((username: string) => {
@@ -2376,7 +2387,8 @@ export default function App() {
         void (async () => {
           try {
             const uploadFile = isImage ? await compressImageFile(file, 1080, 0.8) : file;
-            const uploadedUrl = isSupabaseConfigured
+            const isDeviceOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+            const uploadedUrl = isDeviceOnline
               ? await uploadMediaToReelsBucket(uploadFile, 'posts', uploadFile.name)
               : null;
             let finalMediaUrl = uploadedUrl || localPreviewUrl;
@@ -3132,7 +3144,7 @@ export default function App() {
               {/* Desktop Flanking Navigation & Info Widgets (xl screens) */}
               <div className="hidden xl:flex flex-col gap-6 absolute right-8 top-1/2 -translate-y-1/2 z-30 [transform:translateZ(0)]">
                 {/* Next / Previous Snap Buttons */}
-                <div className="flex flex-col gap-2 p-1.5 bg-neutral-900/95 rounded-2xl border border-neutral-800 shadow-lg">
+                <div className="flex flex-col gap-2 p-1.5 bg-neutral-900/95 rounded-2xl border border-neutral-800">
                   <button
                     type="button"
                     disabled={activeIndex === 0}
@@ -3160,10 +3172,10 @@ export default function App() {
 
                 {/* Current Reel Mini Card */}
                 {currentActiveVideo && (
-                  <div className="w-56 p-3.5 bg-neutral-900/95 rounded-2xl border border-neutral-800 shadow-lg text-xs space-y-2.5">
+                  <div className="w-56 p-3.5 bg-neutral-900/95 rounded-2xl border border-neutral-800 text-xs space-y-2.5">
                     <div className="flex items-center gap-2">
                       <img
-                        src={currentActiveVideo.creator.avatar}
+                        src={optimizeThumbnailUrl(currentActiveVideo.creator.avatar, 'grid', isRamSaverMode)}
                         alt={currentActiveVideo.creator.name}
                         loading="lazy"
                         decoding="async"

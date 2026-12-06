@@ -316,9 +316,7 @@ export const StudioMusicPickerDrawer: React.FC<StudioMusicPickerDrawerProps> = R
 
     return (
       <div
-        className={`fixed inset-0 z-60 bg-black/75 flex items-end justify-center ${
-          isRamSaver ? '' : 'backdrop-blur-xs'
-        }`}
+        className="fixed inset-0 z-60 bg-black/85 flex items-end justify-center"
         onClick={() => {
           stopDrawerPreviews();
           onClose();

@@ -580,6 +580,7 @@ const CreatorProfileViewComponent: React.FC<CreatorProfileViewProps> = ({
         );
         if (uploadedUrl) {
           finalAvatarUrl = sanitizeSafeUrl(uploadedUrl) || finalAvatarUrl;
+          setEditAvatar(finalAvatarUrl);
         }
       }
 
@@ -2160,12 +2161,12 @@ const CreatorProfileViewComponent: React.FC<CreatorProfileViewProps> = ({
       {/* Admin-Only All Registered Users Modal (with PIN Protection Gate) */}
       {isRegisteredUsersOpen && isMainAdmin && (
         <div
-          className="fixed inset-0 z-55 bg-black/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150"
+          className="fixed inset-0 z-55 bg-black/92 flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150"
           onClick={() => setIsRegisteredUsersOpen(false)}
         >
           {!isAdminUnlocked ? (
             <div
-              className="w-full max-w-sm bg-neutral-950 border border-pink-500/40 rounded-3xl p-6 space-y-4 shadow-[0_0_50px_rgba(236,72,153,0.2)]"
+              className="w-full max-w-sm bg-neutral-950 border border-pink-500/40 rounded-3xl p-6 space-y-4"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between">
